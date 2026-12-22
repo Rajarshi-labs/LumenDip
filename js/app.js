@@ -94,7 +94,7 @@ function render() {
       blockDetail + "; " + a.falseAlarmTotalTrials + " total surrogates). This preserves local correlations inside blocks but is not a calibrated false-alarm probability.");
   }
   if (a) notes.push(a.hasRepeatedTransit
-    ? "Repeated box-shaped dips were found. The BLS depth SNR is a ranking statistic; the permutation result above is only a coarse diagnostic, not a calibrated false-alarm probability."
+    ? "Repeated box-shaped dips were found. The BLS depth SNR is a ranking statistic; the moving-block residual bootstrap is a diagnostic, not a calibrated false-alarm probability."
     : a.eventCount === 1
       ? "One possible dip is visible. A single event cannot establish an orbital period."
       : "No robust repeated transit was identified.");
