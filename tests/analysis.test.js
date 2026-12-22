@@ -134,7 +134,7 @@ test("moving-block residual bootstrap is reproducible across multiple correlatio
   const second = analyzeLightCurve(points, options);
   assert.ok(first.bootstrapExceedanceRate >= 1 / 9);
   assert.ok(first.bootstrapExceedanceRate <= 1);
-  assert.equal(first.bootstrapTrialsPerBlock, 8);
+  assert.equal(first.bootstrapSurrogatesPerBlock, 8);
   assert.equal(first.bootstrapResolution, 1 / 9);
   assert.deepEqual(first.bootstrapBlockLengths, [6, 12, 24]);
   assert.equal(first.bootstrapTotalSurrogates, 24);
