@@ -115,3 +115,27 @@ test("weighted BLS returns a physically positive depth uncertainty and duration"
   assert.ok(result.durationHours > 0);
   assert.ok(result.bestPeriodScore > 7.1);
 });
+
+
+test("permutation false-alarm diagnostic is reproducible and reports its finite resolution", () => {
+  const period = 3.4, epoch = 1.7, depth = 0.035, duration = 0.14;
+  const points = [];
+  let seed = 17;
+  for (let i = 0; i <= 900; i += 1) {
+    const time = i * 0.02;
+    const phaseDistance = Math.abs((((time - epoch) / period + 0.5) % 1 + 1) % 1 - 0.5);
+    const inTransit = phaseDistance < duration / period / 2;
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const noise = ((seed / 4294967295) - 0.5) * 0.001;
+    points.push({ time, flux: 1 - (inTransit ? depth : 0) + noise, error: 0.0005 });
+  }
+  const options = { minPeriodDays: 2.5, maxPeriodDays: 4.2, falseAlarmTrials: 8, falseAlarmSeed: 77 };
+  const first = analyzeLightCurve(points, options);
+  const second = analyzeLightCurve(points, options);
+  assert.ok(first.falseAlarmProbability >= 1 / 9);
+  assert.ok(first.falseAlarmProbability <= 1);
+  assert.equal(first.falseAlarmTrials, 8);
+  assert.equal(first.falseAlarmResolution, 1 / 9);
+  assert.equal(first.falseAlarmProbability, second.falseAlarmProbability);
+  assert.equal(first.falseAlarmExceedances, second.falseAlarmExceedances);
+});
