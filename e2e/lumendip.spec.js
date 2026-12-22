@@ -119,21 +119,28 @@ test("manual CSV upload updates the dataset metrics", async ({ page }) => {
 test("NASA search cross-checks a KIC and imports a quality-filtered FITS product", async ({ page }) => {
   await page.route("https://mast.stsci.edu/api/v0/invoke", async (route) => {
     const request = JSON.parse(new URLSearchParams(route.request().postData() || "").get("request"));
-    const data = request.service === "Mast.Caom.Filtered"
-      ? [{
-          obsid: 123456,
-          obs_collection: "Kepler",
-          obs_id: "kplr011904151",
-          target_name: "KIC 11904151",
-          t_min: 0,
-          t_max: 1,
-          dataproduct_type: "timeseries"
-        }]
-      : [{
-          productFilename: "kplr011904151_llc.fits",
-          productSubGroupDescription: "LC",
-          dataURI: "mast:TEST_LIGHTCURVE"
-        }];
+    let data = [];
+    if (request.service === "Mast.Caom.Filtered") {
+      data = [{
+        obsid: 123456,
+        obs_collection: "Kepler",
+        obs_id: "kplr011904151",
+        target_name: "KIC 11904151",
+        s_ra: 294.1769,
+        s_dec: 50.2413,
+        t_min: 0,
+        t_max: 1,
+        dataproduct_type: "timeseries"
+      }];
+    } else if (request.service === "Mast.Caom.Products") {
+      data = [{
+        productFilename: "kplr011904151_llc.fits",
+        productSubGroupDescription: "LC",
+        dataURI: "mast:TEST_LIGHTCURVE"
+      }];
+    } else if (request.service === "Mast.Catalogs.GaiaDR3.Cone") {
+      data = [];
+    }
     await route.fulfill({
       status: 200,
       contentType: "application/json",
