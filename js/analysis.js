@@ -37,7 +37,7 @@ function searchBoxLeastSquares(points, minPeriod, maxPeriod, noise, baseline) {
   const span = points[points.length - 1].time - points[0].time;
   if (!(maxPeriod > minPeriod) || span <= 0) return null;
   const bins = 120;
-  const trials = 1500;
+  const trials = 1200;
   let best = null;
   const origin = points[0].time;
   for (let trial = 0; trial < trials; trial += 1) {
@@ -113,7 +113,10 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   const minPeriod = Math.max(Number(options.minPeriodDays) || cadenceDays * 4, cadenceDays * 2.5);
   const requestedMax = Number(options.maxPeriodDays) || Math.min(spanDays / 2, 30);
   const maxPeriod = Math.min(requestedMax, spanDays / 2);
-  const best = searchBoxLeastSquares(points, minPeriod, maxPeriod, noise, upperMedian);
+  const maxSearchPoints = 30000;
+  const stride = Math.max(1, Math.ceil(points.length / maxSearchPoints));
+  const searchPoints = stride === 1 ? points : points.filter((_, index) => index % stride === 0);
+  const best = searchBoxLeastSquares(searchPoints, minPeriod, maxPeriod, noise, upperMedian);
 
   const minimum = quantile(points.map((p) => p.normalized), 0.02);
   const singleDipDepth = Math.max(0, 1 - minimum);
@@ -121,21 +124,19 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   const depth = hasRepeatedTransit ? best.depth : singleDipDepth;
   const depthPpm = depth * 1e6;
   const noisePpm = noise * 1e6;
-  const inTransitCount = hasRepeatedTransit
-    ? points.filter((p) => {
-        const distance = Math.abs(wrapPhase((p.time - best.epoch) / best.period + 0.5) - 0.5);
-        return distance <= best.durationFraction / 2;
-      }).length
-    : 1;
-  const snr = depth > 0 ? depth / noise * Math.sqrt(Math.max(1, inTransitCount)) : 0;
+  // Use the BLS box-search statistic for repeated events. For one isolated dip,
+  // report only a depth-to-scatter ratio; it is not a periodic detection SNR.
+  const snr = hasRepeatedTransit ? best.score : (depth > 0 ? depth / noise : 0);
   const events = hasRepeatedTransit ? best.events : (singleDipDepth > noise * 3 ? 1 : 0);
-  const candidate = hasRepeatedTransit && snr >= 7.1;
+  const candidate = hasRepeatedTransit && best.score >= 7.1;
   const stellarRadiusSolar = Math.max(0.05, Number(options.stellarRadiusSolar) || 1);
   const radiusEarth = depth > 0 ? Math.sqrt(depth) * 109.1 * stellarRadiusSolar : null;
 
   return {
     points: points.map(({ time, flux, normalized, error }) => ({ time, flux, normalized, error: error ?? null })),
     pointCount: points.length,
+    searchPointCount: searchPoints.length,
+    searchWasSampled: searchPoints.length !== points.length,
     spanDays,
     cadenceDays,
     baselineFlux: baseline,
