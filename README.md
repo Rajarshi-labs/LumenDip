@@ -9,7 +9,7 @@ LumenDip is a browser-based exoplanet transit photometry exploration tool. It vi
 - Loads CSV, TSV, whitespace-delimited TXT and DAT files containing time and flux columns.
 - Processes the selected file locally in the browser; no upload service or backend is used.
 - Normalizes flux using a robust upper-quantile reference level.
-- Searches a user-selected period range for repeating box-shaped flux dips.
+- Searches a user-selected period range for repeating box-shaped flux dips. For very large uploads, the period screen uses up to 30,000 uniformly spaced observations; all observations remain available to the plotted series.
 - Displays a light curve and a phase-folded view when repeat events can be identified.
 - Reports transit depth, a screening SNR statistic, observed event count, a trial period and duration.
 - Estimates planet radius from depth only when an assumed host-star radius is provided.
