@@ -123,10 +123,11 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
   const lowFrequency = 1 / maxPeriod;
   const highFrequency = 1 / minPeriod;
   // Frequency spacing follows the transit-duration / observing-baseline scaling
-  // used by BLS period-grid heuristics. A cap keeps client-side work bounded.
+  // used by BLS period-grid heuristics: df = q_min / (oversample * T).
+  // A cap keeps client-side work bounded.
   const oversample = Math.max(2, Number(options.oversample) || 5);
   const minimumDurationDays = minDurationHours / 24;
-  const frequencyStep = minimumDurationDays / (oversample * span * maxPeriod);
+  const frequencyStep = minimumDurationDays / (oversample * span);
   const requestedTrials = Math.max(2, Math.ceil((highFrequency - lowFrequency) / frequencyStep) + 1);
   const maxTrials = Math.max(250, Math.min(8000, Number(options.maxPeriodTrials) || 3500));
   const trialCount = Math.min(requestedTrials, maxTrials);
