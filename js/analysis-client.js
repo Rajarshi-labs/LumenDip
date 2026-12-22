@@ -54,6 +54,7 @@ export class AnalysisWorkerClient {
     if (!worker) {
       return Promise.resolve().then(() => {
         if (this.disposed) throw abortError("Analysis client was disposed.");
+        if (id !== this.requestId) throw abortError("Analysis was superseded before the local fallback started.");
         return this.fallback(points, options);
       });
     }
@@ -70,6 +71,7 @@ export class AnalysisWorkerClient {
   }
 
   cancel(reason = "Analysis was cancelled.") {
+    this.requestId += 1;
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
