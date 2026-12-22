@@ -175,47 +175,175 @@ function seededRandom(seedValue) {
     return seed / 4294967296;
   };
 }
-function estimatePermutationFalseAlarm(points, noise, baseline, options = {}) {
-  const trials = Math.max(0, Math.min(128, Math.floor(Number(options.falseAlarmTrials) || 0)));
-  if (!trials || points.length < 30) return null;
+function contiguousIndexSegments(points) {
+  if (points.length < 2) return [[0, points.length]];
+  const gaps = points.slice(1).map((point, index) => point.time - points[index].time).filter((gap) => gap > 0);
+  const cadence = median(gaps);
+  const splitAt = Number.isFinite(cadence) && cadence > 0 ? cadence * 2.5 : Infinity;
+  const segments = [];
+  let start = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    if (points[index].time - points[index - 1].time > splitAt) {
+      if (index - start >= 2) segments.push([start, index]);
+      start = index;
+    }
+  }
+  if (points.length - start >= 2) segments.push([start, points.length]);
+  return segments.length ? segments : [[0, points.length]];
+}
 
-  // Keep this diagnostic computationally bounded and compare real/shuffled
-  // data on precisely the same coarse period/duration grid.
-  const maxPoints = Math.max(300, Math.min(2500, Number(options.falseAlarmMaxPoints) || 2500));
+function movingBlockResidualSample(residuals, segments, blockLength, random) {
+  const output = new Float64Array(residuals.length);
+  const usable = segments.map(([start, end]) => ({
+    start,
+    end,
+    length: end - start,
+    starts: Math.max(1, end - start - Math.min(blockLength, end - start) + 1)
+  })).filter((segment) => segment.length >= 2);
+  const totalStarts = usable.reduce((sum, segment) => sum + segment.starts, 0);
+  if (!totalStarts) return output;
+  let written = 0;
+  while (written < output.length) {
+    let ticket = Math.floor(random() * totalStarts);
+    let selected = usable[0];
+    for (const segment of usable) {
+      if (ticket < segment.starts) { selected = segment; break; }
+      ticket -= segment.starts;
+    }
+    const size = Math.min(blockLength, selected.length);
+    const start = selected.start + Math.floor(random() * (selected.length - size + 1));
+    const count = Math.min(size, output.length - written);
+    for (let offset = 0; offset < count; offset += 1) {
+      output[written++] = residuals[start + offset];
+    }
+  }
+  return output;
+}
+
+function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}) {
+  const trials = Math.max(0, Math.min(64, Math.floor(Number(options.bootstrapTrialsPerBlock) || 0)));
+  if (!trials || points.length < 60) return null;
+
+  // The bootstrap removes the fitted box from the data, then resamples contiguous
+  // residual blocks within observing segments. This keeps short-timescale
+  // correlation better than shuffling individual cadences, although it is not
+  // a calibrated survey false-alarm probability.
+  const maxPoints = Math.max(300, Math.min(1800, Number(options.bootstrapMaxPoints) || 1800));
   const stride = Math.max(1, Math.ceil(points.length / maxPoints));
   const sample = stride === 1 ? points : points.filter((_, index) => index % stride === 0);
-  if (sample.length < 30) return null;
+  if (sample.length < 60) return null;
 
   const searchOptions = {
     minPeriodDays: options.minPeriodDays,
     maxPeriodDays: options.maxPeriodDays,
     oversample: 4,
-    maxPeriodTrials: 250,
+    maxPeriodTrials: 140,
     bins: 256
   };
   const observed = searchBoxLeastSquares(sample, noise, baseline, searchOptions).best;
   if (!observed || observed.events < 2) return null;
 
-  const shuffledFlux = sample.map((point) => point.normalized);
-  const random = seededRandom(options.falseAlarmSeed);
-  let exceedances = 0;
-  for (let trial = 0; trial < trials; trial += 1) {
-    for (let index = shuffledFlux.length - 1; index > 0; index -= 1) {
-      const swap = Math.floor(random() * (index + 1));
-      [shuffledFlux[index], shuffledFlux[swap]] = [shuffledFlux[swap], shuffledFlux[index]];
+  const halfPhase = observed.durationDays / observed.period / 2;
+  const residuals = sample.map((point) => {
+    const phaseDistance = Math.abs(wrapPhase((point.time - observed.epoch) / observed.period + 0.5) - 0.5);
+    const fittedFlux = phaseDistance <= halfPhase ? baseline - observed.depth : baseline;
+    return point.normalized - fittedFlux;
+  });
+  const segments = contiguousIndexSegments(sample);
+  const blockLengths = [6, 12, 24];
+  const random = seededRandom(options.bootstrapSeed);
+  const blockResults = [];
+
+  for (const requestedLength of blockLengths) {
+    const blockLength = Math.min(requestedLength, Math.max(2, sample.length));
+    let exceedances = 0;
+    for (let trial = 0; trial < trials; trial += 1) {
+      const shuffledResiduals = movingBlockResidualSample(residuals, segments, blockLength, random);
+      const surrogate = sample.map((point, index) => ({
+        ...point,
+        normalized: baseline + shuffledResiduals[index]
+      }));
+      const nullBest = searchBoxLeastSquares(surrogate, noise, baseline, searchOptions).best;
+      if (nullBest && nullBest.events >= 2 && nullBest.score >= observed.score) exceedances += 1;
     }
-    const shuffled = sample.map((point, index) => ({ ...point, normalized: shuffledFlux[index] }));
-    const nullBest = searchBoxLeastSquares(shuffled, noise, baseline, searchOptions).best;
-    if (nullBest && nullBest.score >= observed.score) exceedances += 1;
+    blockResults.push({
+      blockLengthObservations: blockLength,
+      exceedances,
+      surrogates: trials,
+      exceedanceRate: (exceedances + 1) / (trials + 1),
+      resolution: 1 / (trials + 1)
+    });
+  }
+  const worst = blockResults.reduce((current, item) =>
+    !current || item.exceedanceRate > current.exceedanceRate ? item : current, null);
+  return {
+    exceedanceRate: worst.exceedanceRate,
+    surrogatesPerBlockLength: trials,
+    worstScaleExceedances: worst.exceedances,
+    totalSurrogates: trials * blockLengths.length,
+    sampleCount: sample.length,
+    resolution: worst.resolution,
+    blockLengths,
+    blockResults,
+    method: "Moving-block residual bootstrap (6, 12 and 24 cadence blocks; conservative maximum)",
+    limitations: "Block resampling preserves local correlation only within the tested block lengths. The maximum p-like rate is a conservative diagnostic, not a calibrated false-alarm probability."
+  };
+}
+
+function summarizeTransitDepth(points, selected, baseline, noise) {
+  if (selected.length < 3) return null;
+  const values = selected.map((point) => point.normalized);
+  const depth = baseline - median(values);
+  const uncertainty = noise * Math.sqrt(1 / selected.length + 1 / Math.max(20, points.length - selected.length));
+  return {
+    depth,
+    uncertainty,
+    significance: uncertainty > 0 ? depth / uncertainty : 0,
+    count: selected.length
+  };
+}
+
+function assessEclipsingBinarySignatures(points, best, noise, baseline) {
+  if (!best || !(best.period > 0)) return { flags: [], oddEvenDepthSigma: null, secondaryDepth: null, secondaryDepthSigma: null };
+  const halfPhase = best.durationDays / best.period / 2;
+  const parity = [[], []];
+  const secondary = [];
+  const parityCycles = [new Set(), new Set()];
+
+  for (const point of points) {
+    const cycleValue = (point.time - best.epoch) / best.period;
+    const cycle = Math.round(cycleValue);
+    const phaseDistance = Math.abs(wrapPhase(cycleValue + 0.5) - 0.5);
+    if (phaseDistance <= halfPhase) {
+      const group = Math.abs(cycle % 2);
+      parity[group].push(point);
+      parityCycles[group].add(cycle);
+    }
+    const phase = wrapPhase(cycleValue);
+    if (Math.abs(phase - 0.5) <= halfPhase) secondary.push(point);
+  }
+
+  const even = parityCycles[0].size >= 2 ? summarizeTransitDepth(points, parity[0], baseline, noise) : null;
+  const odd = parityCycles[1].size >= 2 ? summarizeTransitDepth(points, parity[1], baseline, noise) : null;
+  const oddEvenDepthSigma = even && odd
+    ? Math.abs(even.depth - odd.depth) / Math.sqrt(even.uncertainty ** 2 + odd.uncertainty ** 2)
+    : null;
+  const secondarySummary = summarizeTransitDepth(points, secondary, baseline, noise);
+  const secondaryDepthSigma = secondarySummary?.significance ?? null;
+  const flags = [];
+  if (Number.isFinite(oddEvenDepthSigma) && oddEvenDepthSigma >= 4.5) flags.push("ODD_EVEN_DEPTH_MISMATCH");
+  if (secondarySummary && secondarySummary.depth > 0 &&
+      secondaryDepthSigma >= 4.5 && secondarySummary.depth >= best.depth * 0.1) {
+    flags.push("SECONDARY_ECLIPSE");
   }
   return {
-    probability: (exceedances + 1) / (trials + 1),
-    trials,
-    exceedances,
-    sampleCount: sample.length,
-    resolution: 1 / (trials + 1),
-    method: "Flux-permutation global BLS diagnostic (coarse grid)",
-    limitations: "Permutation breaks time-correlated stellar and instrumental noise; this is not a calibrated false-alarm probability."
+    flags,
+    oddEvenDepthSigma,
+    evenDepth: even?.depth ?? null,
+    oddDepth: odd?.depth ?? null,
+    secondaryDepth: secondarySummary?.depth ?? null,
+    secondaryDepthSigma,
+    primaryEventsByParity: [parityCycles[0].size, parityCycles[1].size]
   };
 }
 export function analyzeLightCurve(inputPoints, options = {}) {
@@ -258,11 +386,17 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   const depth = hasRepeatedTransit ? best.depth : singleDipDepth;
   const eventCount = hasRepeatedTransit ? best.events : (singleDipDepth > robustNoise * 3 ? 1 : 0);
   const snr = hasRepeatedTransit ? best.score : (depth > 0 ? depth / robustNoise : 0);
-  const falseAlarm = hasRepeatedTransit
-    ? estimatePermutationFalseAlarm(searchPoints, robustNoise, highMedian, options)
+  const binaryDiagnostics = hasRepeatedTransit
+    ? assessEclipsingBinarySignatures(points, best, robustNoise, highMedian)
+    : { flags: [], oddEvenDepthSigma: null, secondaryDepth: null, secondaryDepthSigma: null };
+  const nullDiagnostic = hasRepeatedTransit
+    ? estimateMovingBlockExceedanceRate(searchPoints, robustNoise, highMedian, options)
     : null;
+  // Do not promote a signal when the red-noise diagnostic was skipped or
+  // could not be estimated. Missing significance evidence is not a pass.
   const candidate = hasRepeatedTransit && snr >= 7.1 &&
-    (!falseAlarm || falseAlarm.probability <= 0.05);
+    binaryDiagnostics.flags.length === 0 &&
+    Boolean(nullDiagnostic) && nullDiagnostic.exceedanceRate <= 0.05;
   const stellarRadiusSolar = Math.max(0.05, Number(options.stellarRadiusSolar) || 1);
   const radiusEarth = depth > 0 ? Math.sqrt(depth) * 109.1 * stellarRadiusSolar : null;
   const gaps = [];
@@ -288,8 +422,10 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     eventCount,
     hasRepeatedTransit,
     candidate,
-    status: candidate ? "Promising periodic transit signal — independent vetting required" :
-      hasRepeatedTransit && falseAlarm && falseAlarm.probability > 0.05 ? "Periodic dip found, but the permutation diagnostic is inconclusive" :
+    status: binaryDiagnostics.flags.includes("ODD_EVEN_DEPTH_MISMATCH") || binaryDiagnostics.flags.includes("SECONDARY_ECLIPSE")
+      ? "Possible eclipsing-binary signature — do not treat as a planet candidate" :
+      candidate ? "Promising periodic transit signal — independent vetting required" :
+      hasRepeatedTransit && nullDiagnostic && nullDiagnostic.exceedanceRate > 0.05 ? "Periodic dip found, but the red-noise block-bootstrap diagnostic is inconclusive" :
       hasRepeatedTransit ? "Repeating transit-like dip found; inspect the signal and window function" :
       eventCount === 1 ? "Single dip only; orbital period cannot be established" :
       "No convincing repeated transit found",
@@ -300,13 +436,23 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     radiusEarth,
     stellarRadiusSolar,
     bestPeriodScore: best ? best.score : null,
-    falseAlarmProbability: falseAlarm?.probability ?? null,
-    falseAlarmTrials: falseAlarm?.trials ?? 0,
-    falseAlarmExceedances: falseAlarm?.exceedances ?? null,
-    falseAlarmResolution: falseAlarm?.resolution ?? null,
-    falseAlarmSampleCount: falseAlarm?.sampleCount ?? null,
-    falseAlarmMethod: falseAlarm?.method ?? null,
-    falseAlarmLimitations: falseAlarm?.limitations ?? null,
+    bootstrapExceedanceRate: nullDiagnostic?.exceedanceRate ?? null,
+    bootstrapSurrogatesPerBlock: nullDiagnostic?.surrogatesPerBlockLength ?? 0,
+    bootstrapWorstScaleExceedances: nullDiagnostic?.worstScaleExceedances ?? null,
+    bootstrapResolution: nullDiagnostic?.resolution ?? null,
+    bootstrapSampleCount: nullDiagnostic?.sampleCount ?? null,
+    bootstrapMethod: nullDiagnostic?.method ?? null,
+    bootstrapLimitations: nullDiagnostic?.limitations ?? null,
+    bootstrapTotalSurrogates: nullDiagnostic?.totalSurrogates ?? 0,
+    bootstrapBlockLengths: nullDiagnostic?.blockLengths ?? [],
+    bootstrapBlockResults: nullDiagnostic?.blockResults ?? [],
+    eclipsingBinaryFlags: binaryDiagnostics.flags,
+    oddEvenDepthSigma: binaryDiagnostics.oddEvenDepthSigma,
+    evenTransitDepth: binaryDiagnostics.evenDepth ?? null,
+    oddTransitDepth: binaryDiagnostics.oddDepth ?? null,
+    secondaryDepth: binaryDiagnostics.secondaryDepth ?? null,
+    secondaryDepthSigma: binaryDiagnostics.secondaryDepthSigma ?? null,
+    primaryEventsByParity: binaryDiagnostics.primaryEventsByParity ?? [],
     bestDurationHours: best ? best.durationHours : null,
     durationsSearchedHours: search.durationsHours || [],
     frequencyStep: search.frequencyStep || null

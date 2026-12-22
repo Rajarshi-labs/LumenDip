@@ -117,7 +117,7 @@ test("weighted BLS returns a physically positive depth uncertainty and duration"
 });
 
 
-test("permutation false-alarm diagnostic is reproducible and reports its finite resolution", () => {
+test("moving-block residual bootstrap is reproducible across multiple correlation scales", () => {
   const period = 3.4, epoch = 1.7, depth = 0.035, duration = 0.14;
   const points = [];
   let seed = 17;
@@ -129,13 +129,17 @@ test("permutation false-alarm diagnostic is reproducible and reports its finite 
     const noise = ((seed / 4294967295) - 0.5) * 0.001;
     points.push({ time, flux: 1 - (inTransit ? depth : 0) + noise, error: 0.0005 });
   }
-  const options = { minPeriodDays: 2.5, maxPeriodDays: 4.2, falseAlarmTrials: 8, falseAlarmSeed: 77 };
+  const options = { minPeriodDays: 2.5, maxPeriodDays: 4.2, bootstrapTrialsPerBlock: 8, bootstrapSeed: 77 };
   const first = analyzeLightCurve(points, options);
   const second = analyzeLightCurve(points, options);
-  assert.ok(first.falseAlarmProbability >= 1 / 9);
-  assert.ok(first.falseAlarmProbability <= 1);
-  assert.equal(first.falseAlarmTrials, 8);
-  assert.equal(first.falseAlarmResolution, 1 / 9);
-  assert.equal(first.falseAlarmProbability, second.falseAlarmProbability);
-  assert.equal(first.falseAlarmExceedances, second.falseAlarmExceedances);
+  assert.ok(first.bootstrapExceedanceRate >= 1 / 9);
+  assert.ok(first.bootstrapExceedanceRate <= 1);
+  assert.equal(first.bootstrapSurrogatesPerBlock, 8);
+  assert.equal(first.bootstrapResolution, 1 / 9);
+  assert.deepEqual(first.bootstrapBlockLengths, [6, 12, 24]);
+  assert.equal(first.bootstrapTotalSurrogates, 24);
+  assert.match(first.bootstrapMethod, /Moving-block residual bootstrap/);
+  assert.equal(first.bootstrapExceedanceRate, second.bootstrapExceedanceRate);
+  assert.equal(first.bootstrapWorstScaleExceedances, second.bootstrapWorstScaleExceedances);
+  assert.deepEqual(first.bootstrapBlockResults, second.bootstrapBlockResults);
 });
