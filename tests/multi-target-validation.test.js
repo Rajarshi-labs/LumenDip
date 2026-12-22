@@ -24,6 +24,9 @@ function loadKepler8() {
   assert.equal(parsed.metadata.mission, "Kepler");
   assert.equal(parsed.metadata.fluxColumn, "PDCSAP_FLUX");
   assert.equal(parsed.metadata.qualityColumnPresent, true);
+  assert.equal(parsed.metadata.timeReferenceKind, "BJD");
+  assert.equal(parsed.metadata.timeSystem, "TDB");
+  assert.equal(parsed.metadata.timeSystemConversionRequired, false);
   assert.equal(parsed.metadata.rejectedInvalidCount, 15,
     "invalid time/flux cadences must be separated from quality-flag exclusions");
   assert.equal(parsed.points.length, 1624);
