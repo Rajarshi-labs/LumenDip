@@ -5,8 +5,9 @@
   "type": "module",
   "description": "Browser-based exoplanet transit light-curve analysis and visualization.",
   "scripts": {
-    "test": "node --check js/parser.js && node --check js/fits.js && node --check js/mast.js && node --check js/analysis.js && node --check js/analysis-worker.js && node --check js/chart.js && node --check js/app.js && node --test tests/*.test.js",
-    "test:e2e": "playwright test"
+    "test": "node --check js/parser.js && node --check js/fits.js && node --check js/mast.js && node --check js/analysis.js && node --check js/analysis-worker.js && node --check js/chart.js && node --check js/app.js && node --check scripts/serve.js && node --check playwright.config.js && node --check e2e/lumendip.spec.js && node --check tests/mast.test.js && node --test tests/*.test.js",
+    "test:e2e": "playwright test",
+    "start": "node scripts/serve.js"
   },
   "engines": {
     "node": ">=22"
