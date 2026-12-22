@@ -62,7 +62,13 @@ function finiteColumn(header, prefix, count) {
   for (let index = 1; index <= count; index += 1) {
     const format = scalarFormat(header["TFORM" + index]);
     const name = String(header["TTYPE" + index] || "").trim().toUpperCase();
-    columns.push({ name, index, offset: byteOffset, ...format });
+    const scale = header["TSCAL" + index] === undefined ? 1 : Number(header["TSCAL" + index]);
+    const zero = header["TZERO" + index] === undefined ? 0 : Number(header["TZERO" + index]);
+    const nullValue = header["TNULL" + index] === undefined ? null : Number(header["TNULL" + index]);
+    if (!Number.isFinite(scale) || !Number.isFinite(zero)) {
+      throw new Error("Invalid FITS scaling metadata for column " + name + ".");
+    }
+    columns.push({ name, index, offset: byteOffset, scale, zero, nullValue, ...format });
     byteOffset += format.bytes;
   }
   return columns;
@@ -73,6 +79,12 @@ function columnByName(columns, names) {
     if (match) return match;
   }
   return null;
+}
+function readColumnValue(view, offset, column) {
+  const raw = readScalar(view, offset, column.code);
+  if (column.nullValue !== null && raw === column.nullValue) return null;
+  if (typeof raw !== "number") return raw;
+  return raw * column.scale + column.zero;
 }
 export function parseFitsLightCurve(buffer, options = {}) {
   if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < BLOCK_SIZE) {
@@ -122,7 +134,10 @@ export function parseFitsLightCurve(buffer, options = {}) {
   const reference = Number(primaryHeader.BJDREFI || meta.BJDREFI || 0) + Number(primaryHeader.BJDREFF || meta.BJDREFF || 0);
   const timeUnit = String(meta.TIMEUNIT || primaryHeader.TIMEUNIT || "d").toLowerCase();
   const timeScale = /^(s|sec|second|seconds)$/.test(timeUnit) ? 1 / 86400 :
+    /^(m|min|minute|minutes)$/.test(timeUnit) ? 1 / 1440 :
     /^(h|hr|hour|hours)$/.test(timeUnit) ? 1 / 24 : 1;
+  const timeZero = Number(meta.TIMEZERO ?? primaryHeader.TIMEZERO ?? 0);
+  if (!Number.isFinite(timeZero)) throw new Error("Invalid FITS TIMEZERO value.");
   const columns = [chosen.time, chosen.flux, chosen.error, chosen.quality].filter(Boolean);
   const points = [];
   let rejectedInvalidCount = 0;
@@ -131,10 +146,10 @@ export function parseFitsLightCurve(buffer, options = {}) {
 
   for (let row = 0; row < chosen.rowCount; row += 1) {
     const base = chosen.offset + row * chosen.rowLength;
-    const timeValue = readScalar(view, base + chosen.time.offset, chosen.time.code);
-    const fluxValue = readScalar(view, base + chosen.flux.offset, chosen.flux.code);
-    const errorValue = chosen.error ? readScalar(view, base + chosen.error.offset, chosen.error.code) : null;
-    const qualityValue = chosen.quality ? readScalar(view, base + chosen.quality.offset, chosen.quality.code) : null;
+    const timeValue = readColumnValue(view, base + chosen.time.offset, chosen.time);
+    const fluxValue = readColumnValue(view, base + chosen.flux.offset, chosen.flux);
+    const errorValue = chosen.error ? readColumnValue(view, base + chosen.error.offset, chosen.error) : null;
+    const qualityValue = chosen.quality ? readColumnValue(view, base + chosen.quality.offset, chosen.quality) : null;
     if (!Number.isFinite(timeValue) || !Number.isFinite(fluxValue) || fluxValue === 0) {
       rejectedInvalidCount += 1; continue;
     }
@@ -142,7 +157,7 @@ export function parseFitsLightCurve(buffer, options = {}) {
       rejectedQualityCount += 1;
       continue;
     }
-    const time = (timeValue * timeScale) + reference;
+    const time = ((timeValue + timeZero) * timeScale) + reference;
     const error = Number.isFinite(errorValue) && errorValue > 0 ? errorValue : null;
     points.push({ time, flux: fluxValue, error, quality: qualityValue, source: "MAST FITS" });
   }
