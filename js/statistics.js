@@ -58,3 +58,33 @@ export function estimateRobustNoise(values, reportedErrors = [], floor = DEFAULT
     errorCount: validErrors.length
   };
 }
+
+export function resampleMovingBlocks(values, segments, blockLength, random = Math.random) {
+  const source = Array.from(values, Number);
+  const output = new Float64Array(source.length);
+  const length = Math.floor(Number(blockLength));
+  if (!Number.isSafeInteger(length) || length < 1) {
+    throw new Error("Moving-block length must be a positive integer.");
+  }
+  if (typeof random !== "function") throw new Error("A random-number function is required.");
+
+  for (const segment of segments || []) {
+    const start = Math.max(0, Math.floor(Number(segment[0])));
+    const end = Math.min(source.length, Math.floor(Number(segment[1])));
+    if (!(end > start)) continue;
+    const segmentLength = end - start;
+    const size = Math.min(length, segmentLength);
+    let written = start;
+    while (written < end) {
+      const availableStarts = segmentLength - size + 1;
+      const draw = Math.min(0.9999999999999999, Math.max(0, Number(random()) || 0));
+      const sourceStart = start + Math.floor(draw * availableStarts);
+      const count = Math.min(size, end - written);
+      for (let offset = 0; offset < count; offset += 1) {
+        output[written + offset] = source[sourceStart + offset];
+      }
+      written += count;
+    }
+  }
+  return output;
+}
