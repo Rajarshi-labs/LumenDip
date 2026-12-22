@@ -85,6 +85,9 @@ function render() {
   }
   if (a?.searchWasSampled) notes.push("Period search used a uniform " + a.searchPointCount.toLocaleString() + "-point sample.");
   if (a?.periodGridLimited) notes.push("Period grid was capped at " + a.periodTrialCount.toLocaleString() + " trials; refine the period range for more precision.");
+  if (a?.hasRepeatedTransit && (a.falseAlarmProbability === null || a.falseAlarmProbability === undefined)) {
+    notes.push("Candidate screening withheld: the moving-block residual bootstrap was skipped or could not run; no low false-alarm rate is assumed.");
+  }
   if (a?.falseAlarmProbability !== null && a?.falseAlarmProbability !== undefined) {
     const percent = (a.falseAlarmProbability * 100).toFixed(1);
     const blockDetail = (a.falseAlarmBlockResults || []).map((item) =>
