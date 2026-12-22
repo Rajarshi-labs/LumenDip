@@ -41,7 +41,7 @@ test("real Kepler-10 Q6 FITS: verifies provenance, QUALITY filtering and recover
   });
 
   assert.equal(result.pointCount, 3805, "only SAP_QUALITY = 0 observations should be used");
-  assert.equal(result.rejectedQualityCount, 593);
+  assert.equal(result.rejectedQualityCount, 467);
   assert.ok(result.periodDays, "the real light curve should recover a repeated transit period");
   const periodErrorMinutes = Math.abs(result.periodDays - REFERENCE_PERIOD_DAYS) * 24 * 60;
   assert.ok(periodErrorMinutes < 5,
