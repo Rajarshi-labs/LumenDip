@@ -27,7 +27,8 @@ test("real Kepler-10 Q6 FITS: verifies provenance, QUALITY filtering and recover
   assert.equal(parsed.metadata.fluxColumn, "PDCSAP_FLUX");
   assert.equal(parsed.metadata.qualityColumnPresent, true,
     "Kepler light curves use SAP_QUALITY, not only a generic QUALITY column");
-  assert.equal(parsed.points.length, 4398, "all finite rows should be retained before applying the quality mask");
+  assert.equal(parsed.points.length, 4272, "invalid time/flux rows must be rejected before applying the quality mask");
+  assert.equal(parsed.metadata.rejectedInvalidCount, 126);
 
   const result = analyzeLightCurve(parsed.points, {
     minPeriodDays: 0.75,
@@ -50,7 +51,8 @@ test("real Kepler-10 Q6 FITS: verifies provenance, QUALITY filtering and recover
     "the recovered event duration should be physically plausible for the benchmark target");
 
   t.diagnostic("Kepler-10 b / KIC 11904151, Q6 long cadence: " + JSON.stringify({
-    rawSamples: 4398,
+    rawRows: 4398,
+    invalidRows: 126,
     qualityZeroSamples: result.pointCount,
     rejectedQualitySamples: result.rejectedQualityCount,
     recoveredPeriodDays: Number(result.periodDays.toFixed(7)),
