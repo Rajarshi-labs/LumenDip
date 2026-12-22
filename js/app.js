@@ -1,13 +1,14 @@
 import { parseLightCurve } from "./parser.js";
 import { parseFitsLightCurve } from "./fits.js";
-import { analyzeLightCurve, foldLightCurve } from "./analysis.js";
+import { AnalysisWorkerClient } from "./analysis-client.js";
+import { foldLightCurve } from "./analysis.js";
 import { drawLightCurve, drawPhaseCurve } from "./chart.js";
 import { searchMastLightCurves, getMastLightCurveProducts, downloadMastProduct, searchExoplanetArchive } from "./mast.js";
 
 const $ = (id) => document.getElementById(id);
 const state = {
   points: [], analysis: null, mode: "normalized", fileName: "No dataset loaded",
-  metadata: null, analysisId: 0, worker: null, workerRequests: new Map(), mastAbort: null
+  metadata: null, analysisId: 0, loadId: 0, mastAbort: null
 };
 const number = (value, digits = 2) => Number.isFinite(value) ? value.toFixed(digits) : "—";
 function setStatus(message, kind = "info") {
@@ -15,38 +16,11 @@ function setStatus(message, kind = "info") {
   node.textContent = message;
   node.dataset.kind = kind;
 }
-function getWorker() {
-  if (state.worker) return state.worker;
-  if (typeof Worker === "undefined") return null;
-  try {
-    state.worker = new Worker(new URL("./analysis-worker.js", import.meta.url), { type: "module" });
-    state.worker.addEventListener("message", (event) => {
-      const pending = state.workerRequests.get(event.data?.id);
-      if (!pending) return;
-      state.workerRequests.delete(event.data.id);
-      if (event.data.error) pending.reject(new Error(event.data.error));
-      else pending.resolve(event.data.result);
-    });
-    state.worker.addEventListener("error", (event) => {
-      const reason = new Error(event.message || "Analysis worker crashed.");
-      for (const pending of state.workerRequests.values()) pending.reject(reason);
-      state.workerRequests.clear();
-      state.worker?.terminate();
-      state.worker = null;
-    });
-    return state.worker;
-  } catch {
-    return null;
-  }
+const analysisClient = new AnalysisWorkerClient();
+function runAnalysis(points, options) {
+  return analysisClient.run(points, options);
 }
-function runAnalysis(points, options, id) {
-  const worker = getWorker();
-  if (!worker) return Promise.resolve().then(() => analyzeLightCurve(points, options));
-  return new Promise((resolve, reject) => {
-    state.workerRequests.set(id, { resolve, reject });
-    worker.postMessage({ id, points, options });
-  });
-}
+
 function render() {
   const a = state.analysis;
   $("dataset-name").textContent = state.fileName;
@@ -135,7 +109,7 @@ async function analyze(points, fileName, metadata = null) {
       oversample: 5,
       bootstrapTrialsPerBlock: metadata?.benchmark ? 0 : 24,
       bootstrapSeed: 20261222
-    }, analysisId);
+    });
     if (analysisId !== state.analysisId) return;
     state.analysis = result;
     state.mode = "normalized";
