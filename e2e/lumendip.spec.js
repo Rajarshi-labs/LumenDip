@@ -49,7 +49,7 @@ test("demo dataset runs in the worker and populates period analysis", async ({ p
   await page.getByRole("button", { name: /LOAD SIMULATED DATA/ }).click();
   await expect(page.locator("#point-count")).toHaveText("1,251");
   await expect(page.locator("#period")).not.toHaveText("Not constrained");
-  await expect(page.locator("#result-detail")).toContainText(/block-bootstrap diagnostic/i, { timeout: 45_000 });
+  await expect(page.locator("#result-detail")).toContainText(/moving-block residual bootstrap/i, { timeout: 45_000 });
   await expect(page.locator("#phase-curve")).toBeVisible();
 });
 
