@@ -296,7 +296,7 @@ test("named target search resolves NASA aliases and enriches the target from Gai
   await expect(page.locator("#archive-reference")).toContainText("Kepler-10 b · Transit");
   await expect(page.locator("#archive-reference")).toContainText("Gaia DR3 1234567890123456789");
   await expect(page.locator("#archive-reference")).toContainText("temperature 5700 K");
-  await expect(page.locator("#archive-reference")).toContainText("parallax 8.2 mas");
+  await expect(page.locator("#archive-reference")).toContainText("parallax 8.200 mas");
   await expect(page.locator("#archive-reference")).toContainText("PM RA 4.50 mas/yr");
   await expect(page.locator("#mast-results")).toContainText("Kepler-10");
 });
