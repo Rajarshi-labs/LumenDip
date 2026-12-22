@@ -26,13 +26,13 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 - Cross-checks KIC IDs against the NASA Exoplanet Archive Kepler Objects of Interest Q1–Q17 DR25 table.
 - Cross-checks TIC IDs and TOI identifiers against the NASA Exoplanet Archive TESS Objects of Interest table.
 - Archive search happens only after the user clicks the search button. Local uploads are not transmitted to MAST or NASA.
-- Includes a reproducible, real-observation regression benchmark for Kepler-10 b using a public Kepler Q6 PDCSAP FITS product.
+- Includes reproducible real-observation regression benchmarks for Kepler-10 b and Kepler-8 b using public Kepler Q6 and Q1 PDCSAP FITS products.
 
 ### False-alarm diagnostic
 
 When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks of 6, 12 and 24 cadences within uninterrupted observing segments. It searches each surrogate on the same coarse BLS grid and reports the **largest** p-like exceedance rate across the three block lengths. The browser runs 24 surrogates per block length (72 in total); the per-scale resolution is 4%.
 
-**This is not a calibrated false-alarm probability.** The block bootstrap preserves short-timescale correlation within the tested block lengths, but it cannot guarantee preservation of long-timescale stellar variability or all instrument systematics. Its result is a conservative diagnostic across three chosen block sizes, not a formal false-alarm probability. The 7.1σ screening threshold is also a heuristic.
+**This is not a calibrated false-alarm probability.** The block bootstrap preserves short-timescale correlation within the tested block lengths, but it cannot guarantee preservation of long-timescale stellar variability or all instrument systematics. Its result is a conservative diagnostic across three chosen block sizes, not a formal false-alarm probability. The 7.1σ screening threshold is also a heuristic. LumenDip withholds the candidate-screening label if the bootstrap is disabled, under-sampled or otherwise unavailable.
 
 ### Real-data regression benchmarks
 
@@ -124,7 +124,7 @@ A production scientific workflow would still need, at minimum:
 - Mission-specific quality-mask policy and cadence-aware gap handling.
 - Detrending / systematic correction that avoids removing transit signals.
 - A more thoroughly validated BLS implementation with injection-recovery and window-function analysis.
-- Correlated-noise-aware bootstrap or red-noise false-alarm assessment.
+- A calibrated, independently validated red-noise false-alarm model beyond the current multi-scale block-bootstrap diagnostic.
 - Transit-model fitting including limb darkening and parameter uncertainties.
 - Odd/even transit, secondary eclipse, centroid/blend and contamination checks.
 - Stellar characterization and independent follow-up.
