@@ -68,6 +68,8 @@ test("transit fitter recovers injected radius, impact and epoch on synthetic lim
   });
   assert.equal(result.periodHeldFixed, true);
   assert.equal(result.periodDays, fixture.truth.periodDays);
+  assert.equal(result.converged, true, "the well-sampled synthetic fit must reach the optimizer convergence tolerance");
+  assert.equal(result.optimizerStatus, "converged");
   assert.equal(result.sampleCount > 40, true);
   assert.ok(Math.abs(result.fittedParameters.epoch - fixture.truth.epoch) < 0.006,
     `epoch recovery error ${result.fittedParameters.epoch - fixture.truth.epoch}`);
