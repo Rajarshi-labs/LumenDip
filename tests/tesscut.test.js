@@ -26,7 +26,7 @@ async function makeZip(entries, compression = "store") {
   for (const entry of entries) {
     const name = Buffer.from(entry.name);
     const raw = Buffer.from(entry.data);
-    const method = compression === "deflate" ? 8 : 0;
+    const method = compression === "deflate" ? 8 : compression === "unsupported" ? 99 : 0;
     let packed = raw;
     if (method === 8) {
       const compressed = await requireDeflate(raw);
@@ -161,6 +161,9 @@ test("TESSCut archive extractor rejects unsafe names, corrupt CRC and unsupporte
   const corrupted = Buffer.from(valid);
   corrupted[30 + "pixel.fits".length + 1] ^= 1;
   await assert.rejects(extractTessCutZip(corrupted), /CRC integrity check|invalid FITS/);
+
+  const unsupported = await makeZip([{ name: "pixel.fits", data: fakeFits() }], "unsupported");
+  await assert.rejects(extractTessCutZip(unsupported), /unsupported compression method/);
 });
 
 test("TESSCut rejects empty sectors and unexpected JSON responses", async () => {
