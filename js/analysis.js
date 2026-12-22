@@ -2,7 +2,7 @@
 // Method follows the periodic box model and weighted least-squares objective
 // described by Kovacs, Zucker & Mazeh (2002) and Astropy's BLS documentation.
 // This browser implementation is an approximation, not Astropy-equivalent code.
-import { median, quantile, estimateRobustNoise } from "./statistics.js";
+import { median, quantile, estimateRobustNoise, resampleMovingBlocks } from "./statistics.js";
 import { prepareLightCurve } from "./data-preparation.js";
 
 export { median } from "./statistics.js";
@@ -250,33 +250,6 @@ function contiguousIndexSegments(points) {
   return segments.length ? segments : [[0, points.length]];
 }
 
-function movingBlockResidualSample(residuals, segments, blockLength, random) {
-  const output = new Float64Array(residuals.length);
-  const usable = segments.map(([start, end]) => ({
-    start,
-    end,
-    length: end - start,
-    starts: Math.max(1, end - start - Math.min(blockLength, end - start) + 1)
-  })).filter((segment) => segment.length >= 2);
-  const totalStarts = usable.reduce((sum, segment) => sum + segment.starts, 0);
-  if (!totalStarts) return output;
-  let written = 0;
-  while (written < output.length) {
-    let ticket = Math.floor(random() * totalStarts);
-    let selected = usable[0];
-    for (const segment of usable) {
-      if (ticket < segment.starts) { selected = segment; break; }
-      ticket -= segment.starts;
-    }
-    const size = Math.min(blockLength, selected.length);
-    const start = selected.start + Math.floor(random() * (selected.length - size + 1));
-    const count = Math.min(size, output.length - written);
-    for (let offset = 0; offset < count; offset += 1) {
-      output[written++] = residuals[start + offset];
-    }
-  }
-  return output;
-}
 
 function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}) {
   const trials = Math.max(0, Math.min(64, Math.floor(Number(options.bootstrapTrialsPerBlock) || 0)));
@@ -318,7 +291,7 @@ function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}
     const blockLength = Math.min(requestedLength, Math.max(2, sample.length));
     let exceedances = 0;
     for (let trial = 0; trial < trials; trial += 1) {
-      const shuffledResiduals = movingBlockResidualSample(residuals, segments, blockLength, random);
+      const shuffledResiduals = resampleMovingBlocks(residuals, segments, blockLength, random);
       const surrogate = sample.map((point, index) => ({
         ...point,
         normalized: baseline + shuffledResiduals[index]
