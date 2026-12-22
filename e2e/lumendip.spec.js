@@ -61,6 +61,7 @@ test("bundled Kepler-10 real-data benchmark loads and recovers its published per
   await expect(page.locator("#period")).toHaveText("0.83755 d");
   await expect(page.locator("#result-detail")).toContainText(/Known-target benchmark: Kepler-10 b/);
   await expect(page.locator("#result-detail")).toContainText(/preselected 0.75–0.95 d period range/);
+  await expect(page.locator("#result-detail")).toContainText(/Candidate screening withheld/);
   await expect(page.locator("#status")).toContainText("Analysed 3,805 usable observations");
 });
  
