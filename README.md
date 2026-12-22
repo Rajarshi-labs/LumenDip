@@ -45,7 +45,7 @@ The workspace provides separate **LOAD REAL KEPLER-10 DATA** and **LOAD REAL KEP
 
 Both source URLs, source hashes, preprocessing notes and product attributions are recorded in [tests/fixtures/README.md](tests/fixtures/README.md). The Kepler-10 regression retains 3,805 quality-zero samples and recovered 0.8375538 days (about 5.4 seconds from the archive reference) on the documented build. The Kepler-8 regression independently verifies the 3.522498429-day signal on a different host star and observing quarter.
 
-The regression suite also injects an additional 2,500-ppm box transit into the real Kepler-8 photometric noise and requires recovery of its preselected 2.37-day period. It creates an alternating-depth primary/secondary eclipse impostor on the same real observations and requires the odd/even screen to block the planet-candidate label. A time-scrambled real-data control must not recover the original coherent Kepler-8 period.
+The regression suite also injects a 500-ppm box transit into the real Kepler-10 Q6 photometric noise and requires recovery of its preselected 2.37-day period. It creates an alternating-depth primary/secondary eclipse impostor on the same real observations and requires the odd/even screen to block the planet-candidate label. A time-scrambled real-data control must not recover the original coherent Kepler-8 period.
 
 **Important benchmark limitation:** the period ranges are deliberately informed by the published periods. These are target-specific regression and injection-recovery tests, not blind planet discovery, survey-completeness measurements, or independent confirmations. The injected binary is a controlled signal, not a substitute for a real catalogued eclipsing-binary dataset. The 2.37-day injection demonstrates recovery in one host's Q1 noise and cadence only; it does not establish a general detection-efficiency curve.
 
@@ -79,7 +79,7 @@ npm test runs JavaScript syntax checks and Node regression tests covering:
 - Recovery of injected repeated transit periods.
 - Rejection of single-event and flat-noise false positives.
 - Quality-flag masking, normalized flux-error weighting, weighted BLS depth/duration estimates, odd/even and secondary-eclipse controls.
-- Reproducibility and finite resolution of the permutation diagnostic.
+- Reproducibility and finite resolution of the multi-scale moving-block residual bootstrap.
 - FITS binary-table parsing, BJD reference handling, mission-specific SAP_QUALITY filtering and the real Kepler-10 Q6 and Kepler-8 Q1 period-recovery benchmarks, a real-noise injection-recovery test, an eclipsing-binary impostor, a time-scrambled negative control and multi-scale block-bootstrap determinism.
 - MAST and NASA Exoplanet Archive request contracts.
 - Main page asset wiring.
@@ -136,7 +136,7 @@ A production scientific workflow would still need, at minimum:
 - js/parser.js: CSV/TSV/TXT/DAT parser
 - js/fits.js: supported FITS binary-table reader
 - js/mast.js: MAST archive and NASA Exoplanet Archive requests
-- js/analysis.js: weighted phase-binned BLS and permutation diagnostic
+- js/analysis.js: weighted phase-binned BLS, multi-scale residual bootstrap and basic eclipsing-binary consistency checks
 - js/analysis-worker.js: off-main-thread analysis
 - js/chart.js: dependency-free Canvas plots
 - js/app.js: UI, uploads, NASA archive workflows and rendering
