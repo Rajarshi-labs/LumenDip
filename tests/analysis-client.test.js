@@ -134,3 +134,31 @@ test("a superseded local fallback is rejected before it starts", async () => {
   assert.equal(fallbackCalls, 1);
   client.dispose();
 });
+
+test("a late error from a superseded worker cannot terminate the replacement worker", async () => {
+  const workers = [];
+  const client = new AnalysisWorkerClient({
+    workerFactory: () => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker;
+    }
+  });
+
+  const first = client.run([], {});
+  const firstRejected = assert.rejects(first, (error) => error.name === "AbortError");
+  const second = client.run([], {});
+  await firstRejected;
+
+  assert.equal(workers.length, 2);
+  assert.equal(workers[0].terminated, true);
+  assert.equal(workers[1].terminated, false);
+
+  // Simulate an already-queued event arriving after terminate() and replacement.
+  workers[0].emit("error", { message: "late failure from old worker" });
+  assert.equal(workers[1].terminated, false);
+
+  workers[1].emit("message", { id: 2, result: { periodDays: 4.2 } });
+  assert.deepEqual(await second, { periodDays: 4.2 });
+  client.dispose();
+});

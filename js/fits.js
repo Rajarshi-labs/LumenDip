@@ -82,7 +82,13 @@ function readScalar(view, offset, code) {
     case "B": return view.getUint8(offset);
     case "I": return view.getInt16(offset, false);
     case "J": return view.getInt32(offset, false);
-    case "K": return Number(view.getBigInt64(offset, false));
+    case "K": {
+      const value = view.getBigInt64(offset, false);
+      if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
+        throw new Error("FITS 64-bit integer column exceeds JavaScript's safe integer precision.");
+      }
+      return Number(value);
+    }
     case "E": return view.getFloat32(offset, false);
     case "D": return view.getFloat64(offset, false);
     default: throw new Error("Unsupported FITS scalar type: " + code);
@@ -281,6 +287,10 @@ export function parseFitsLightCurve(buffer, options = {}) {
       continue;
     }
     const time = ((timeValue + timeZero) * timeScale) + reference;
+    if (!Number.isFinite(time)) {
+      rejectedInvalidCount += 1;
+      continue;
+    }
     const error = Number.isFinite(errorValue) && errorValue > 0 ? errorValue : null;
     points.push({ time, flux: fluxValue, error, quality: qualityValue, source: "MAST FITS" });
   }
