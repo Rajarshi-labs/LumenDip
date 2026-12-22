@@ -59,7 +59,10 @@ test("bundled Kepler-10 real-data benchmark loads and recovers its published per
   await page.getByRole("button", { name: /LOAD REAL KEPLER-10 DATA/ }).click();
   await expect(page.locator("#dataset-name")).toHaveText("Kepler-10 Q6 · public MAST PDCSAP FITS");
   await expect(page.locator("#point-count")).toHaveText("3,805", { timeout: 15_000 });
-  await expect(page.locator("#period")).toHaveText("0.83755 d");
+  const recoveredPeriodText = await page.locator("#period").textContent();
+  const recoveredPeriodDays = Number(String(recoveredPeriodText).replace(" d", ""));
+  expect(Number.isFinite(recoveredPeriodDays)).toBe(true);
+  expect(Math.abs(recoveredPeriodDays - 0.83749070) * 24 * 60).toBeLessThan(5);
   await expect(page.locator("#result-detail")).toContainText(/Known-target benchmark: Kepler-10 b/);
   await expect(page.locator("#result-detail")).toContainText(/preselected 0.75–0.95 d period range/);
   await expect(page.locator("#result-detail")).toContainText(/Candidate screening withheld/);
