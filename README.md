@@ -28,11 +28,11 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 - Archive search happens only after the user clicks the search button. Local uploads are not transmitted to MAST or NASA.
 - Includes reproducible real-observation regression benchmarks for Kepler-10 b and Kepler-8 b using public Kepler Q6 and Q1 PDCSAP FITS products.
 
-### False-alarm diagnostic
+### Red-noise bootstrap diagnostic
 
-When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks of 6, 12 and 24 cadences within uninterrupted observing segments. It searches each surrogate on the same coarse BLS grid and reports the **largest** p-like exceedance rate across the three block lengths. The browser runs 24 surrogates per block length (72 in total); the per-scale resolution is 4%.
+When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks of 6, 12 and 24 cadences within uninterrupted observing segments. It searches each surrogate on the same coarse BLS grid and reports the **largest** small-sample-corrected exceedance rate across the three block lengths. The browser runs 24 surrogates per block length (72 in total); the per-scale resolution is 4%.
 
-**This is not a calibrated false-alarm probability.** The block bootstrap preserves short-timescale correlation within the tested block lengths, but it cannot guarantee preservation of long-timescale stellar variability or all instrument systematics. Its result is a conservative diagnostic across three chosen block sizes, not a formal false-alarm probability. The 7.1σ screening threshold is also a heuristic. LumenDip withholds the candidate-screening label if the bootstrap is disabled, under-sampled or otherwise unavailable.
+**This exceedance rate is not a calibrated false-alarm probability.** The block bootstrap preserves short-timescale correlation within the tested block lengths, but it cannot guarantee preservation of long-timescale stellar variability or all instrument systematics. Its result is a conservative diagnostic across three chosen block sizes, not a formal false-alarm probability. The 7.1σ screening threshold is also a heuristic. LumenDip withholds the candidate-screening label if the bootstrap is disabled, under-sampled or otherwise unavailable.
 
 ### Real-data regression benchmarks
 
