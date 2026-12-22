@@ -58,7 +58,8 @@ function shuffle(values, seed = 911) {
 
 test("real Kepler-8 Q1 FITS: verifies confirmed-planet period and mission quality mask", () => {
   const parsed = loadKepler8();
-  assert.equal(parsed.points.length, 1_639 - 0, "FITS parser should retain finite rows before quality filtering");
+  assert.equal(parsed.points.length, 1624, "FITS parser should retain finite rows before quality filtering");
+  assert.equal(parsed.metadata.rejectedInvalidCount, 15);
   const result = analyzeLightCurve(parsed.points, {
     minPeriodDays: 3.3,
     maxPeriodDays: 3.75,
@@ -85,10 +86,13 @@ test("real Kepler-8 Q1 FITS: verifies confirmed-planet period and mission qualit
 });
 
 test("transit injection is recovered when added to real Kepler photometric noise", () => {
-  const parsed = loadKepler8();
+  const kepler10Bytes = readFileSync(new URL("./fixtures/kepler-10-q6.fits", import.meta.url));
+  const expectedKepler10Hash = "24221fb7c7c43353de09eb3d0aabe1f58c80d8f8e64da5f7733b8e7a4bf94f3f";
+  assert.equal(createHash("sha256").update(kepler10Bytes).digest("hex"), expectedKepler10Hash);
+  const parsed = parseFitsLightCurve(toArrayBuffer(kepler10Bytes), { excludeFlagged: false });
   const clean = analyzeLightCurve(parsed.points, {
-    minPeriodDays: 3.3,
-    maxPeriodDays: 3.75,
+    minPeriodDays: 0.75,
+    maxPeriodDays: 0.95,
     excludeFlagged: true,
     falseAlarmTrials: 0
   }).points;
@@ -97,7 +101,7 @@ test("transit injection is recovered when added to real Kepler photometric noise
     period,
     epoch: clean[0].time + 0.61,
     durationHours: 2.5,
-    primaryDepth: 0.0025
+    primaryDepth: 0.0005
   });
   const result = analyzeLightCurve(injected, {
     minPeriodDays: 2.2,
@@ -109,7 +113,7 @@ test("transit injection is recovered when added to real Kepler photometric noise
   assert.ok(Math.abs(result.periodDays - period) * 24 * 60 < 3,
     `injected period should recover within three minutes; got ${result.periodDays} d`);
   assert.ok(result.eventCount >= 5);
-  assert.ok(result.depthPpm > 1200 && result.depthPpm < 3800);
+  assert.ok(result.depthPpm > 250 && result.depthPpm < 1000);
 });
 
 test("a primary/secondary eclipsing-binary impostor fails the odd/even consistency screen", () => {
