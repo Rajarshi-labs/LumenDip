@@ -391,6 +391,8 @@ test("measures whether gap-aware detrending improves Kepler-8 real-noise injecti
             detrendWindowDays: windowDays,
             bootstrapTrialsPerBlock: 0
           });
+          assert.equal(result.detrending?.windowDays, windowDays,
+            "the requested gap-aware detrending window must be applied");
           const errorMinutes = result.periodDays
             ? Math.abs(result.periodDays - periodCase.period) * 24 * 60
             : Infinity;
@@ -420,4 +422,6 @@ test("measures whether gap-aware detrending improves Kepler-8 real-noise injecti
   }));
   assert.equal(summary.length, 16);
   assert.ok(summary.every((item) => Number.isFinite(item.events)));
+  assert.ok(byWindow[2] >= 2, "2-day detrending must retain the measured recovery floor");
+  assert.ok(byWindow[5] >= 2, "5-day detrending must retain the measured recovery floor");
 });
