@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { analyzeLightCurve } from "../js/analysis.js";
 import { prepareLightCurve } from "../js/data-preparation.js";
-import { estimateRobustNoise, median, quantile } from "../js/statistics.js";
+import { estimateRobustNoise, median, quantile, resampleMovingBlocks } from "../js/statistics.js";
 
 function seededNormalSeries(count, sigma, seed = 45) {
   let state = seed >>> 0;
@@ -128,4 +128,27 @@ test("text parser rejects blank timestamps instead of coercing them to zero", ()
   assert.equal(points.some((point) => point.time === 4), false);
   assert.ok(points.every((point) => point.quality === null),
     "blank quality cells are unknown, not a zero/clean bitmask");
+});
+
+test("moving-block residual resampling preserves observing-segment boundaries", () => {
+  const residuals = [1, 2, 3, 4, 5, 6, 100, 101, 102, 103, 104, 105];
+  const segments = [[0, 6], [6, 12]];
+  let seed = 77;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const result = resampleMovingBlocks(residuals, segments, 3, random);
+  assert.equal(result.length, residuals.length);
+  assert.ok(Array.from(result.slice(0, 6)).every((value) => value >= 1 && value <= 6),
+    "the first segment must only draw residuals from the first observing segment");
+  assert.ok(Array.from(result.slice(6, 12)).every((value) => value >= 100 && value <= 105),
+    "the second segment must only draw residuals from the second observing segment");
+});
+
+test("moving-block resampling handles single-cadence segments without dropping them", () => {
+  const residuals = [1, 2, 100, 4, 5];
+  const segments = [[0, 2], [2, 3], [3, 5]];
+  const result = resampleMovingBlocks(residuals, segments, 4, () => 0);
+  assert.deepEqual(Array.from(result), [1, 2, 100, 4, 5]);
 });
