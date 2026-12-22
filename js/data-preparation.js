@@ -76,17 +76,29 @@ export function prepareLightCurve(inputPoints, options = {}) {
   }
 
   valid.sort((a, b) => a.time - b.time);
-  const points = [];
-  let duplicateCount = 0;
+  const groups = [];
   for (const point of valid) {
-    const previous = points[points.length - 1];
-    if (previous && point.time === previous.time) {
-      points[points.length - 1] = mergeDuplicate(previous, point);
-      duplicateCount += 1;
-    } else {
-      points.push(point);
-    }
+    const previousGroup = groups[groups.length - 1];
+    if (previousGroup && previousGroup[0].time === point.time) previousGroup.push(point);
+    else groups.push([point]);
   }
+
+  const points = groups.map((group) => {
+    if (group.length === 1) return group[0];
+    const allHaveErrors = group.every((point) => point.error !== null);
+    let flux;
+    let error = null;
+    if (allHaveErrors) {
+      const totalWeight = group.reduce((sum, point) => sum + 1 / (point.error * point.error), 0);
+      flux = group.reduce((sum, point) => sum + point.flux / (point.error * point.error), 0) / totalWeight;
+      error = Math.sqrt(1 / totalWeight);
+    } else {
+      flux = group.reduce((sum, point) => sum + point.flux, 0) / group.length;
+    }
+    const quality = group.reduce((flags, point) => mergeQuality(flags, point.quality), null);
+    return { ...group[0], flux, error, quality };
+  });
+  const duplicateCount = valid.length - groups.length;
 
   if (points.length < 10) {
     throw new Error("Fewer than 10 distinct valid observations remain after validation and quality filtering.");
