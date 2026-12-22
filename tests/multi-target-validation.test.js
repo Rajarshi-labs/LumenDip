@@ -460,6 +460,12 @@ test("compares broad and injected-period-local searches for Kepler-8 aliases", (
           minPeriodDays: periodCase.broadMin,
           maxPeriodDays: periodCase.broadMax
         });
+        const broadMorePeaks = analyzeLightCurve(injected, {
+          ...common,
+          minPeriodDays: periodCase.broadMin,
+          maxPeriodDays: periodCase.broadMax,
+          maxRefinementPeaks: 12
+        });
         const local = analyzeLightCurve(injected, {
           ...common,
           minPeriodDays: periodCase.period - 0.05,
@@ -467,6 +473,9 @@ test("compares broad and injected-period-local searches for Kepler-8 aliases", (
         });
         const broadErrorMinutes = broad.periodDays
           ? Math.abs(broad.periodDays - periodCase.period) * 24 * 60
+          : null;
+        const broadMorePeaksErrorMinutes = broadMorePeaks.periodDays
+          ? Math.abs(broadMorePeaks.periodDays - periodCase.period) * 24 * 60
           : null;
         const localErrorMinutes = local.periodDays
           ? Math.abs(local.periodDays - periodCase.period) * 24 * 60
@@ -480,7 +489,16 @@ test("compares broad and injected-period-local searches for Kepler-8 aliases", (
             errorMinutes: broadErrorMinutes,
             score: broad.bestPeriodScore,
             events: broad.eventCount,
-            gridLimited: broad.periodGridLimited
+            gridLimited: broad.periodGridLimited,
+            refinedPeaks: broad.refinedPeakCount
+          },
+          broadMorePeaks: {
+            recoveredPeriodDays: broadMorePeaks.periodDays,
+            errorMinutes: broadMorePeaksErrorMinutes,
+            score: broadMorePeaks.bestPeriodScore,
+            events: broadMorePeaks.eventCount,
+            gridLimited: broadMorePeaks.periodGridLimited,
+            refinedPeaks: broadMorePeaks.refinedPeakCount
           },
           local: {
             recoveredPeriodDays: local.periodDays,
@@ -497,18 +515,25 @@ test("compares broad and injected-period-local searches for Kepler-8 aliases", (
   const broadRecoveries = outcomes.filter((item) =>
     Number.isFinite(item.broad.errorMinutes) && item.broad.errorMinutes <= 5 && item.broad.events >= 2
   ).length;
+  const broadMorePeaksRecoveries = outcomes.filter((item) =>
+    Number.isFinite(item.broadMorePeaks.errorMinutes) &&
+    item.broadMorePeaks.errorMinutes <= 5 && item.broadMorePeaks.events >= 2
+  ).length;
   const localRecoveries = outcomes.filter((item) =>
     Number.isFinite(item.local.errorMinutes) && item.local.errorMinutes <= 5 && item.local.events >= 2
   ).length;
   t.diagnostic("Kepler-8 broad-vs-local period search: " + JSON.stringify({
     total: outcomes.length,
     broadRecoveries,
+    broadMorePeaksRecoveries,
     localRecoveries,
     outcomes
   }));
 
   assert.equal(outcomes.length, 8);
   assert.ok(outcomes.every((item) =>
-    Number.isFinite(item.broad.score) && Number.isFinite(item.local.score)
-  ), "both broad and local search modes must return finite BLS scores");
+    Number.isFinite(item.broad.score) &&
+    Number.isFinite(item.broadMorePeaks.score) &&
+    Number.isFinite(item.local.score)
+  ), "all three search configurations must return finite BLS scores");
 });
