@@ -60,7 +60,7 @@ npm start
 
 Open http://127.0.0.1:4173.
 
-The local server is a small static-file server implemented with Node built-ins. No backend, database or secret key is needed. For a quick alternative, Python's built-in server also works:
+The local Node server is a small static-file server implemented with built-in modules. LumenDip currently runs its scientific engine in the browser and Web Worker; it has no server-side API, database or secret key. For a quick alternative, Python's built-in server also works:
 
 ~~~bash
 python -m http.server 8000
@@ -119,13 +119,13 @@ A Kepler Object of Interest or TESS Object of Interest is not automatically a co
 
 ### Required validation before research claims
 
-A production scientific workflow would still need, at minimum:
+The following components are present as research-prototyping tools, but require broader independent validation before scientific production use:
 
 - Mission-specific quality-mask policy and cadence-aware gap handling.
-- Detrending / systematic correction that avoids removing transit signals.
-- A more thoroughly validated BLS implementation with injection-recovery and window-function analysis.
+- Mission-specific detrending and systematic correction validated not to remove or distort transit signals (the current gap-aware running-median detrending is an optional prototype).
+- A fully benchmarked BLS implementation with large-scale injection/recovery, window-function and survey-completeness analysis (current period-grid and injection coverage remain limited).
 - A calibrated, independently validated red-noise false-alarm model beyond the current multi-scale block-bootstrap diagnostic.
-- Transit-model fitting including limb darkening and parameter uncertainties.
+- A more complete transit-model fitting and uncertainty framework (the current quadratic limb-darkened circular model returns conditional local-linear errors only, holds the BLS period fixed, and does not account for correlated noise, eccentricity or stellar-parameter uncertainty).
 - Odd/even transit, secondary eclipse, centroid/blend and contamination checks.
 - Stellar characterization and independent follow-up.
 
@@ -136,10 +136,12 @@ A production scientific workflow would still need, at minimum:
 - js/parser.js: CSV/TSV/TXT/DAT parser
 - js/fits.js: supported FITS binary-table reader
 - js/mast.js: MAST archive and NASA Exoplanet Archive requests
-- js/analysis.js: weighted phase-binned BLS, multi-scale segment-preserving residual bootstrap and basic eclipsing-binary consistency checks
+- js/analysis.js: weighted phase-binned BLS, opt-in physical fitting entry point, multi-scale segment-preserving residual bootstrap and basic eclipsing-binary consistency checks
 - js/statistics.js: calibrated robust noise estimates and segment-preserving moving-block resampling
 - js/data-preparation.js: canonical quality filtering, sorting and duplicate-cadence merging
 - js/detrend.js: opt-in gap-aware robust running-median detrending with optional transit protection
+- js/transit-model.js: numerical quadratic-limb-darkened circular-orbit transit model with finite-exposure integration
+- js/transit-fit.js: bounded physical transit-shape fitting and conditional local-linear uncertainty diagnostics
 - js/analysis-client.js: cancellable single-flight Web Worker lifecycle
 - js/analysis-worker.js: off-main-thread analysis
 - js/chart.js: dependency-free Canvas plots
