@@ -1,5 +1,6 @@
 // Minimal, standards-aware FITS binary-table reader for public Kepler/K2/TESS
 // light-curve products. It intentionally supports scalar columns only.
+import { MAX_IMPORT_BYTES, resolveLightCurvePointLimit } from "./limits.js";
 const BLOCK_SIZE = 2880;
 const CARD_SIZE = 80;
 
@@ -124,6 +125,8 @@ export function parseFitsLightCurve(buffer, options = {}) {
   if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < BLOCK_SIZE) {
     throw new Error("The selected file is not a valid FITS light-curve file.");
   }
+  if (buffer.byteLength > MAX_IMPORT_BYTES) throw new Error("FITS light-curve input exceeds the 100 MB import limit.");
+  const maxRows = resolveLightCurvePointLimit(options.maxRows);
   const view = new DataView(buffer);
   let cursor = 0;
   const primary = readHeader(view, cursor);
@@ -176,6 +179,9 @@ export function parseFitsLightCurve(buffer, options = {}) {
       const error = columnByName(columns, ["PDCSAP_FLUX_ERR", "SAP_FLUX_ERR", "FLUX_ERR"]);
       const quality = columnByName(columns, ["SAP_QUALITY", "QUALITY"]);
       if (time && flux) {
+        if (naxis2 > maxRows) {
+          throw new Error("FITS light-curve table exceeds the configured row limit of " + maxRows.toLocaleString() + ".");
+        }
         const selected = [time, flux, error, quality].filter(Boolean);
         if (selected.some((column) => !column.scalarSupported)) {
           throw new Error("TIME, flux, uncertainty and quality columns must use supported scalar FITS types.");
