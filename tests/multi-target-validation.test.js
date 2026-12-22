@@ -24,6 +24,9 @@ function loadKepler8() {
   assert.equal(parsed.metadata.mission, "Kepler");
   assert.equal(parsed.metadata.fluxColumn, "PDCSAP_FLUX");
   assert.equal(parsed.metadata.qualityColumnPresent, true);
+  assert.equal(parsed.metadata.rejectedInvalidCount, 15,
+    "invalid time/flux cadences must be separated from quality-flag exclusions");
+  assert.equal(parsed.points.length, 1624);
   return parsed;
 }
 
@@ -71,6 +74,7 @@ test("real Kepler-8 Q1 FITS: verifies confirmed-planet period and mission qualit
   });
 
   assert.equal(result.pointCount, 1452, "Kepler Q1 benchmark uses the published SAP_QUALITY = 0 sample");
+  assert.equal(result.rejectedQualityCount, 172, "non-zero SAP_QUALITY cadences are tracked separately from invalid rows");
   assert.ok(result.rejectedQualityCount >= 1);
   const periodErrorMinutes = Math.abs(result.periodDays - KEPLER8_PERIOD_DAYS) * 24 * 60;
   assert.ok(result.periodDays, "the real Kepler-8 data should recover its repeated transits");
@@ -196,6 +200,7 @@ test("block bootstrap preserves deterministic multi-scale null diagnostics", () 
   assert.equal(first.falseAlarmTotalTrials, 24);
   assert.ok(first.falseAlarmProbability >= 1 / 9 && first.falseAlarmProbability <= 1);
   assert.equal(first.falseAlarmTrials, 8);
+  assert.equal(first.candidate, false, "eight surrogates per scale cannot resolve a 5% screening threshold and must not promote a candidate");
   assert.equal(first.falseAlarmResolution, 1 / 9);
   assert.equal(first.falseAlarmProbability, second.falseAlarmProbability);
   assert.deepEqual(first.falseAlarmBlockResults, second.falseAlarmBlockResults);
