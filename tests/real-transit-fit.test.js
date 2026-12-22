@@ -119,8 +119,8 @@ test("physical limb-darkened transit fit improves the real Kepler-8 Q1 residuals
     converged: fit.converged,
     iterations: fit.iterations,
     residualRmsPpm: Number((fit.residualRms * 1e6).toFixed(2)),
-    weightedMse: Number(fit.objectiveWeightedMeanSquare.toFixed(6)),
-    flatBaselineMse: Number(fit.noTransitWeightedMeanSquare.toFixed(6)),
+    weightedMse: fit.objectiveWeightedMeanSquare.toExponential(4),
+    flatBaselineMse: fit.noTransitWeightedMeanSquare.toExponential(4),
     conditionalUncertainties: fit.conditionalUncertainties
   }));
 });
