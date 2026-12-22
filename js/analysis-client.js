@@ -23,6 +23,9 @@ export class AnalysisWorkerClient {
       const worker = this.workerFactory();
       if (!worker) return null;
       worker.addEventListener("message", (event) => {
+        // A terminated worker can still have an event queued. It must never
+        // complete a request owned by a newer worker instance.
+        if (this.worker !== worker) return;
         const message = event.data || {};
         const pending = this.pending;
         if (!pending || message.id !== pending.id) return;
@@ -31,10 +34,14 @@ export class AnalysisWorkerClient {
         else pending.resolve(message.result);
       });
       worker.addEventListener("error", (event) => {
+        // Ignore late errors from workers that were superseded or cancelled.
+        // Without this identity check, an old worker can terminate the
+        // replacement worker and reject its pending analysis.
+        if (this.worker !== worker) return;
+        this.worker = null;
+        worker.terminate();
         const pending = this.pending;
         this.pending = null;
-        this.worker?.terminate();
-        this.worker = null;
         pending?.reject(new Error(event.message || "Analysis worker crashed."));
       });
       this.worker = worker;
