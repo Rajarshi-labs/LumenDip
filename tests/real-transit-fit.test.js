@@ -43,5 +43,11 @@ test("physical limb-darkened transit fit improves the real Kepler-10 Q6 residual
   assert.ok(Number.isFinite(fit.residualRms) && fit.residualRms > 0);
   assert.ok(fit.objectiveWeightedMeanSquare < fit.noTransitWeightedMeanSquare * 0.8,
     "the physical model should improve the real transit-window fit over a flat no-transit baseline");
-  assert.match(fit.uncertaintyStatus, /Not estimated/);
+  assert.match(fit.uncertaintyStatus, /Conditional/);
+  if (fit.conditionalUncertainties) {
+    assert.ok(Object.values(fit.conditionalUncertainties).every((value) =>
+      Number.isFinite(value) && value > 0
+    ));
+    assert.match(fit.uncertaintyDiagnostics.scope, /fixed BLS period/);
+  }
 });
