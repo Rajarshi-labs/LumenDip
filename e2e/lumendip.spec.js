@@ -53,6 +53,17 @@ test("demo dataset runs in the worker and populates period analysis", async ({ p
   await expect(page.locator("#phase-curve")).toBeVisible();
 });
 
+test("bundled Kepler-10 real-data benchmark loads and recovers its published period", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /LOAD REAL KEPLER-10 DATA/ }).click();
+  await expect(page.locator("#dataset-name")).toHaveText("Kepler-10 Q6 · public MAST PDCSAP FITS");
+  await expect(page.locator("#point-count")).toHaveText("3,805", { timeout: 15_000 });
+  await expect(page.locator("#period")).toHaveText("0.83755 d");
+  await expect(page.locator("#result-detail")).toContainText(/Known-target benchmark: Kepler-10 b/);
+  await expect(page.locator("#result-detail")).toContainText(/preselected 0.75–0.95 d period range/);
+  await expect(page.locator("#status")).toContainText("Analysed 3,805 usable observations");
+});
+ 
 test("manual CSV upload updates the dataset metrics", async ({ page }) => {
   await page.goto("/");
   const lines = ["time,relative_flux,flux_error"];
