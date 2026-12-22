@@ -112,7 +112,13 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
   const cadenceDays = median(points.slice(1).map((point, index) => point.time - points[index].time).filter((gap) => gap > 0));
   const minPeriod = Math.max(Number(options.minPeriodDays) || cadenceDays * 4, cadenceDays * 2.5);
   const maxPeriod = Math.min(Number(options.maxPeriodDays) || Math.min(span / 2, 30), span / 2);
-  if (!(maxPeriod > minPeriod) || span <= 0) return { best: null, trialCount: 0, gridLimited: false };
+  if (!(maxPeriod > minPeriod) || span <= 0) {
+    return {
+      best: null, trialCount: 0, refinementTrialCount: 0, totalTrialCount: 0,
+      requestedTrials: 0, gridLimited: false, durationsHours: [], frequencyStep: null,
+      recommendedFrequencyStep: null, refinedPeakCount: 0
+    };
+  }
   const minDurationHours = Math.max(0.5, cadenceDays * 24 * 1.25);
   const durationsHours = [0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 18, 24].filter((hours) => hours >= minDurationHours * 0.8);
   const searchDurations = durationsHours.length ? durationsHours : [minDurationHours];
@@ -121,45 +127,89 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
   const origin = points[0].time;
   const lowFrequency = 1 / maxPeriod;
   const highFrequency = 1 / minPeriod;
-  // Frequency spacing follows the transit-duration / observing-baseline scaling
-  // used by BLS period-grid heuristics: df = q_min / (oversample * T).
-  // A cap keeps client-side work bounded.
+
+  // Astropy's conservative BLS grid scales as min(duration) / baseline^2.
+  // oversample here makes that frequency grid finer; the browser caps coarse
+  // trials explicitly and reports the actual spacing whenever it is capped.
   const oversample = Math.max(2, Number(options.oversample) || 5);
   const minimumDurationDays = minDurationHours / 24;
-  const frequencyStep = minimumDurationDays / (oversample * span);
-  const requestedTrials = Math.max(2, Math.ceil((highFrequency - lowFrequency) / frequencyStep) + 1);
-  const maxTrials = Math.max(250, Math.min(8000, Number(options.maxPeriodTrials) || 3500));
+  const recommendedFrequencyStep = minimumDurationDays / (oversample * span * span);
+  const requestedTrials = Math.max(2, Math.ceil((highFrequency - lowFrequency) / recommendedFrequencyStep) + 1);
+  const maxTrials = Math.max(64, Math.min(8000, Math.floor(Number(options.maxPeriodTrials) || 3500)));
   const trialCount = Math.min(requestedTrials, maxTrials);
   const gridLimited = requestedTrials > trialCount;
-  let best = null;
-  let bestFrequency = null;
+  const coarseFrequencyStep = (highFrequency - lowFrequency) / (trialCount - 1);
   const evaluate = (frequency) => evaluatePeriod(points, weights, 1 / frequency, origin, bins, searchDurations, noise);
+  const coarseResults = new Array(trialCount);
 
   for (let trial = 0; trial < trialCount; trial += 1) {
-    const fraction = trialCount === 1 ? 0 : trial / (trialCount - 1);
-    const frequency = lowFrequency + (highFrequency - lowFrequency) * fraction;
-    const result = evaluate(frequency);
-    if (result && (!best || result.score > best.score)) {
-      best = result;
-      bestFrequency = frequency;
+    const frequency = lowFrequency + coarseFrequencyStep * trial;
+    coarseResults[trial] = {
+      index: trial,
+      frequency,
+      result: evaluate(frequency)
+    };
+  }
+
+  // Keep several separated local maxima. Refining only the single highest
+  // coarse bin can miss the true peak when aliases compete or the coarse grid
+  // is deliberately capped for browser performance.
+  const localPeaks = [];
+  for (let index = 0; index < coarseResults.length; index += 1) {
+    const current = coarseResults[index];
+    if (!current.result) continue;
+    const left = index > 0 ? coarseResults[index - 1].result?.score ?? -Infinity : -Infinity;
+    const right = index + 1 < coarseResults.length ? coarseResults[index + 1].result?.score ?? -Infinity : -Infinity;
+    if (current.result.score >= left && current.result.score >= right) localPeaks.push(current);
+  }
+  if (!localPeaks.length) {
+    const strongest = coarseResults.reduce((best, current) =>
+      current.result && (!best || current.result.score > best.result.score) ? current : best, null);
+    if (strongest) localPeaks.push(strongest);
+  }
+  localPeaks.sort((a, b) => b.result.score - a.result.score);
+
+  const maxRefinementPeaks = Math.max(1, Math.min(12, Math.floor(Number(options.maxRefinementPeaks) || 6)));
+  const peakSeparationBins = Math.max(2, Math.floor(Number(options.peakSeparationBins) || 3));
+  const selectedPeaks = [];
+  for (const peak of localPeaks) {
+    if (selectedPeaks.every((selected) => Math.abs(selected.index - peak.index) >= peakSeparationBins)) {
+      selectedPeaks.push(peak);
+      if (selectedPeaks.length >= maxRefinementPeaks) break;
     }
   }
-  // Refine around the strongest coarse-grid peak to reduce frequency-grid bias.
-  if (bestFrequency !== null && trialCount > 1) {
-    const step = (highFrequency - lowFrequency) / (trialCount - 1);
-    const refineLow = Math.max(lowFrequency, bestFrequency - step);
-    const refineHigh = Math.min(highFrequency, bestFrequency + step);
-    for (let trial = 0; trial <= 40; trial += 1) {
-      const frequency = refineLow + (refineHigh - refineLow) * trial / 40;
+
+  const refinementSteps = Math.max(8, Math.min(120, Math.floor(Number(options.refinementSteps) || 24)));
+  let best = null;
+  let refinementTrialCount = 0;
+  for (const peak of selectedPeaks) {
+    const refineLow = Math.max(lowFrequency, peak.frequency - coarseFrequencyStep);
+    const refineHigh = Math.min(highFrequency, peak.frequency + coarseFrequencyStep);
+    let peakBest = peak.result;
+    for (let trial = 0; trial <= refinementSteps; trial += 1) {
+      const frequency = refineLow + (refineHigh - refineLow) * trial / refinementSteps;
       const result = evaluate(frequency);
-      if (result && result.score > best.score) {
-        best = result;
-        bestFrequency = frequency;
-      }
+      refinementTrialCount += 1;
+      if (result && (!peakBest || result.score > peakBest.score)) peakBest = result;
     }
+    if (peakBest && (!best || peakBest.score > best.score)) best = peakBest;
   }
-  if (best) best.events = countObservedEvents(points, best.period, best.epoch, best.durationDays, noise, baseline, best.depth);
-  return { best, trialCount, requestedTrials, gridLimited, durationsHours: searchDurations, frequencyStep };
+
+  if (best) {
+    best.events = countObservedEvents(points, best.period, best.epoch, best.durationDays, noise, baseline, best.depth);
+  }
+  return {
+    best,
+    trialCount,
+    refinementTrialCount,
+    totalTrialCount: trialCount + refinementTrialCount,
+    requestedTrials,
+    gridLimited,
+    durationsHours: searchDurations,
+    frequencyStep: coarseFrequencyStep,
+    recommendedFrequencyStep,
+    refinedPeakCount: selectedPeaks.length
+  };
 }
 function seededRandom(seedValue) {
   let seed = (Number(seedValue) || 20261222) >>> 0;
@@ -404,6 +454,9 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     searchPointCount: searchPoints.length,
     searchWasSampled: searchStride > 1,
     periodTrialCount: search.trialCount,
+    periodRefinementTrialCount: search.refinementTrialCount || 0,
+    periodTotalTrialCount: search.totalTrialCount || search.trialCount,
+    refinedPeakCount: search.refinedPeakCount || 0,
     periodGridLimited: search.gridLimited,
     requestedPeriodTrials: search.requestedTrials || search.trialCount,
     spanDays,
@@ -453,7 +506,8 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     primaryEventsByParity: binaryDiagnostics.primaryEventsByParity ?? [],
     bestDurationHours: best ? best.durationHours : null,
     durationsSearchedHours: search.durationsHours || [],
-    frequencyStep: search.frequencyStep || null
+    frequencyStep: search.frequencyStep || null,
+    recommendedFrequencyStep: search.recommendedFrequencyStep || null
   };
 }
 export function foldLightCurve(points, period, epoch) {
