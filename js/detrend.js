@@ -1,4 +1,4 @@
-import { median, medianAbsoluteDeviation } from "./statistics.js";
+import { median, medianAbsoluteDeviation, quantile } from "./statistics.js";
 
 function cadenceSegments(points, gapFactor = 2.5) {
   if (points.length < 2) return [[0, points.length]];
@@ -8,7 +8,7 @@ function cadenceSegments(points, gapFactor = 2.5) {
     if (Number.isFinite(gap) && gap > 0) gaps.push(gap);
   }
   if (!gaps.length) return [[0, points.length]];
-  const cadence = median(gaps);
+  const cadence = quantile(gaps, 0.25);
   const splitThreshold = cadence * Math.max(1.5, Number(gapFactor) || 2.5);
   const segments = [];
   let start = 0;
@@ -82,7 +82,12 @@ function detrendSegment(points, start, end, windowDays, options) {
 
   const firstTime = segment[0].time;
   const lastTime = segment[segment.length - 1].time;
-  const stepDays = Math.max(windowDays / 4, 1e-6);
+  const segmentGaps = segment.slice(1).map((point, index) => point.time - segment[index].time).filter((gap) => gap > 0);
+  const cadenceDays = segmentGaps.length ? quantile(segmentGaps, 0.25) : windowDays;
+  let stepDays = Math.max(windowDays / 4, cadenceDays * 2, 1e-6);
+  const maximumKnots = Math.max(16, Math.min(20000, Math.floor(Number(options.maxKnots) || 5000)));
+  const requiredKnots = Math.ceil((lastTime - firstTime) / stepDays) + 1;
+  if (requiredKnots > maximumKnots) stepDays = (lastTime - firstTime) / (maximumKnots - 1);
   const centers = [firstTime];
   for (let center = firstTime + stepDays; center < lastTime; center += stepDays) centers.push(center);
   if (centers[centers.length - 1] !== lastTime) centers.push(lastTime);
