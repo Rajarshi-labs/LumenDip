@@ -1,0 +1,13 @@
+{
+  "name": "lumendip",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-based exoplanet transit light-curve analysis and visualization.",
+  "scripts": {
+    "test": "node --check js/parser.js && node --check js/analysis.js && node --check js/chart.js && node --check js/app.js && node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
