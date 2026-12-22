@@ -86,14 +86,22 @@ test("worker crashes reject the pending request and allow a fresh worker", async
 });
 
 test("postMessage errors reject the current request without leaving a pending worker promise", async () => {
-  const worker = new FakeWorker();
-  worker.throwOnPost = true;
-  const client = new AnalysisWorkerClient({ workerFactory: () => worker });
+  const workers = [];
+  const client = new AnalysisWorkerClient({
+    workerFactory: () => {
+      const worker = new FakeWorker();
+      if (!workers.length) worker.throwOnPost = true;
+      workers.push(worker);
+      return worker;
+    }
+  });
   await assert.rejects(client.run([], {}), /Data clone failed/);
   const second = client.run([], {});
   const secondRejected = assert.rejects(second, (error) => error.name === "AbortError");
   client.cancel();
   await secondRejected;
+  assert.equal(workers.length, 2);
+  assert.equal(workers[0].terminated, true);
 });
 
 test("worker construction failure falls back to local analysis", async () => {
