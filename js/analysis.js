@@ -2,17 +2,10 @@
 // Method follows the periodic box model and weighted least-squares objective
 // described by Kovacs, Zucker & Mazeh (2002) and Astropy's BLS documentation.
 // This browser implementation is an approximation, not Astropy-equivalent code.
-export function median(values) {
-  if (!values.length) return NaN;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-}
-function quantile(values, q) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.max(0, Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1))));
-  return sorted[index];
-}
+import { median, quantile, estimateRobustNoise } from "./statistics.js";
+import { prepareLightCurve } from "./data-preparation.js";
+
+export { median } from "./statistics.js";
 function wrapPhase(value) {
   return ((value % 1) + 1) % 1;
 }
@@ -347,23 +340,16 @@ function assessEclipsingBinarySignatures(points, best, noise, baseline) {
   };
 }
 export function analyzeLightCurve(inputPoints, options = {}) {
-  if (!Array.isArray(inputPoints) || inputPoints.length < 10) throw new Error("At least 10 observations are needed for analysis.");
-  const validPoints = inputPoints
-    .filter((point) => Number.isFinite(point.time) && Number.isFinite(point.flux) && point.flux !== 0)
-    .map((point) => ({ ...point }))
-    .sort((a, b) => a.time - b.time);
-  const rejectedQualityCount = options.excludeFlagged === false ? 0 :
-    validPoints.filter((point) => point.quality !== undefined && point.quality !== null && Number(point.quality) !== 0).length;
-  const points = options.excludeFlagged === false ? validPoints :
-    validPoints.filter((point) => point.quality === undefined || point.quality === null || Number(point.quality) === 0);
-  if (points.length < 10) throw new Error("Fewer than 10 observations remain after applying the quality filter.");
+  const prepared = prepareLightCurve(inputPoints, options);
+  const points = prepared.points;
   const times = points.map((point) => point.time);
   const fluxes = points.map((point) => point.flux);
   const spanDays = times[times.length - 1] - times[0];
-  if (!(spanDays > 0)) throw new Error("Observation times must cover a non-zero time interval.");
-
   const referenceFlux = quantile(fluxes, 0.75);
-  if (!Number.isFinite(referenceFlux) || referenceFlux === 0) throw new Error("The flux reference level is zero or invalid.");
+  if (!Number.isFinite(referenceFlux) || referenceFlux === 0) {
+    throw new Error("The flux reference level is zero or invalid.");
+  }
+
   for (const point of points) {
     point.normalized = point.flux / referenceFlux;
     point.normalizedError = Number.isFinite(point.error) && point.error > 0
@@ -371,27 +357,32 @@ export function analyzeLightCurve(inputPoints, options = {}) {
       : null;
   }
 
-  const central = median(points.map((point) => point.normalized));
-  const highSide = points.filter((point) => point.normalized >= central).map((point) => point.normalized);
-  const highMedian = median(highSide);
-  const scatter = median(highSide.map((value) => Math.abs(value - highMedian)));
-  const robustNoise = Math.max(1.4826 * (Number.isFinite(scatter) ? scatter : 0), 1e-7);
+  // Use the full-sample median as the robust out-of-transit location. Selecting
+  // only the upper half and then treating it as a symmetric sample shifts this
+  // baseline upward by ~0.674 sigma and biases event-depth/secondary-eclipse tests.
+  const normalizedFlux = points.map((point) => point.normalized);
+  const normalizedErrors = points.map((point) => point.normalizedError).filter(Number.isFinite);
+  const noiseEstimate = estimateRobustNoise(normalizedFlux, normalizedErrors);
+  const baseline = noiseEstimate.center;
+  const robustNoise = noiseEstimate.sigma;
+
   const searchStride = Math.max(1, Math.ceil(points.length / 12000));
   const searchPoints = searchStride === 1 ? points : points.filter((_, index) => index % searchStride === 0);
-  const search = searchBoxLeastSquares(searchPoints, robustNoise, highMedian, options);
+  const search = searchBoxLeastSquares(searchPoints, robustNoise, baseline, options);
   const best = search.best;
-  const shallowest = quantile(points.map((point) => point.normalized), 0.02);
-  const singleDipDepth = Math.max(0, highMedian - shallowest);
+  const shallowest = quantile(normalizedFlux, 0.02);
+  const singleDipDepth = Math.max(0, baseline - shallowest);
   const hasRepeatedTransit = Boolean(best && best.events >= 2);
   const depth = hasRepeatedTransit ? best.depth : singleDipDepth;
   const eventCount = hasRepeatedTransit ? best.events : (singleDipDepth > robustNoise * 3 ? 1 : 0);
   const snr = hasRepeatedTransit ? best.score : (depth > 0 ? depth / robustNoise : 0);
   const binaryDiagnostics = hasRepeatedTransit
-    ? assessEclipsingBinarySignatures(points, best, robustNoise, highMedian)
+    ? assessEclipsingBinarySignatures(points, best, robustNoise, baseline)
     : { flags: [], oddEvenDepthSigma: null, secondaryDepth: null, secondaryDepthSigma: null };
   const nullDiagnostic = hasRepeatedTransit
-    ? estimateMovingBlockExceedanceRate(searchPoints, robustNoise, highMedian, options)
+    ? estimateMovingBlockExceedanceRate(searchPoints, robustNoise, baseline, options)
     : null;
+
   // Do not promote a signal when the red-noise diagnostic was skipped or
   // could not be estimated. Missing significance evidence is not a pass.
   const candidate = hasRepeatedTransit && snr >= 7.1 &&
@@ -405,19 +396,26 @@ export function analyzeLightCurve(inputPoints, options = {}) {
 
   return {
     points: points.map(({ time, flux, normalized, error, quality }) => ({ time, flux, normalized, error: error ?? null, quality: quality ?? null })),
+    inputCount: prepared.inputCount,
     pointCount: points.length,
-    rejectedQualityCount,
+    rejectedInvalidCount: prepared.rejectedInvalidCount,
+    rejectedQualityCount: prepared.rejectedQualityCount,
+    duplicateCount: prepared.duplicateCount,
     searchPointCount: searchPoints.length,
-    searchWasSampled: searchPoints.length !== points.length,
+    searchWasSampled: searchStride > 1,
     periodTrialCount: search.trialCount,
     periodGridLimited: search.gridLimited,
     requestedPeriodTrials: search.requestedTrials || search.trialCount,
     spanDays,
     cadenceDays,
     baselineFlux: referenceFlux,
+    baselineNormalized: baseline,
     depthFraction: depth,
     depthPpm: depth * 1e6,
     noisePpm: robustNoise * 1e6,
+    observedNoisePpm: noiseEstimate.observedSigma * 1e6,
+    quotedNoiseFloorPpm: noiseEstimate.quotedErrorMedian * 1e6,
+    noiseEstimator: noiseEstimate.method,
     snr,
     eventCount,
     hasRepeatedTransit,
