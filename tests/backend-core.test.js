@@ -98,7 +98,7 @@ test("duplicate cadences combine inverse-variance values only when every uncerta
   const arithmeticMean = prepared.points.find((point) => point.time === 3);
   assert.ok(Math.abs(inverseVariance.flux - 0.9998) < 1e-12);
   assert.ok(Math.abs(inverseVariance.error - Math.sqrt(1 / 1_250_000)) < 1e-12);
-  assert.equal(arithmeticMean.flux, 0.9985);
+  assert.ok(Math.abs(arithmeticMean.flux - 0.9985) < 1e-12);
   assert.equal(arithmeticMean.error, null);
   assert.equal(prepared.duplicateCount, 2);
 });
