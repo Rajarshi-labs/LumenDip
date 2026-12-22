@@ -287,7 +287,7 @@ function renderArchiveReference(reference, gaia = null, gaiaError = null) {
   content.replaceChildren();
   const hasReference = Boolean(reference?.rows?.length || reference?.aliases);
   const hasGaia = Boolean(gaia?.rows?.length);
-  if (!hasReference && !hasGaia && !gaiaError) {
+  if (!hasReference && !gaia && !gaiaError) {
     card.hidden = true;
     return;
   }
@@ -379,7 +379,8 @@ function renderArchiveReference(reference, gaia = null, gaiaError = null) {
       const entry = document.createElement("div");
       entry.className = "reference-result";
       const title = document.createElement("strong");
-      const separation = Number(row.separation_arcsec);
+      const separation = row.separation_arcsec === null || row.separation_arcsec === undefined ||
+        row.separation_arcsec === "" ? NaN : Number(row.separation_arcsec);
       title.textContent = "Gaia DR3 " + row.source_id +
         (Number.isFinite(separation) ? " · " + number(separation, 2) + "″ from target" : "");
       const detail = document.createElement("small");
