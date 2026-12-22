@@ -1,6 +1,6 @@
 # LumenDip
 
-LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepler/K2/TESS-style light curves, searches for repeated transit-like dimming with a weighted, phase-binned Box Least Squares (BLS) approximation, and plots both the time series and the phase-folded signal.
+LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepler/K2/TESS-style light curves, searches for repeated transit-like dimming with a weighted, phase-binned Box Least Squares (BLS) approximation with a multi-scale residual block-bootstrap diagnostic and basic eclipsing-binary consistency checks, and plots both the time series and the phase-folded signal.
 
 **Scientific status:** LumenDip is an educational and research-prototyping tool. It is not a validated planet-confirmation pipeline, does not use an AI/ML classifier, and must not be used to announce a confirmed exoplanet. Its outputs are transit-search candidates for further vetting.
 
@@ -15,7 +15,7 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 - Estimates a robust reference flux and high-side scatter.
 - Performs a weighted, phase-binned BLS-style box search over trial periods and transit durations, followed by local frequency-peak refinement.
 - Requires at least two distinct observed transit events before reporting an orbital period.
-- Displays transit depth, depth uncertainty, a BLS depth-SNR ranking statistic, estimated period, epoch, duration, approximate planet radius, and the number of repeated events.
+- Displays transit depth, normalized-error-weighted uncertainty, a BLS depth-SNR ranking statistic, estimated period, epoch, duration, approximate planet radius, repeated events, odd/even depth consistency and secondary-eclipse warnings.
 - Folds the observations around the returned period for visual inspection.
 - Runs analysis in a browser Web Worker so the interface remains responsive during the search.
 
@@ -30,19 +30,24 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 
 ### False-alarm diagnostic
 
-When the BLS search finds at least two apparent events, LumenDip can run a reproducible, coarse flux-permutation diagnostic. It shuffles the normalized flux values across observation times and compares the strongest shuffled BLS scores with the observed score. The browser UI currently runs 48 shuffles; its best possible reported resolution is therefore about 2.0%.
+When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks of 6, 12 and 24 cadences within uninterrupted observing segments. It searches each surrogate on the same coarse BLS grid and reports the **largest** p-like exceedance rate across the three block lengths. The browser runs 24 surrogates per block length (72 in total); the per-scale resolution is 4%.
 
-**This is not a calibrated false-alarm probability.** Shuffling destroys time-correlated stellar variability and instrument systematics, so the test can underestimate false alarms for red-noise-dominated data. Use the result as a rough diagnostic only, not as a significance claim. The 7.1σ screening threshold is likewise a heuristic.
+**This is not a calibrated false-alarm probability.** The block bootstrap preserves short-timescale correlation within the tested block lengths, but it cannot guarantee preservation of long-timescale stellar variability or all instrument systematics. Its result is a conservative diagnostic across three chosen block sizes, not a formal false-alarm probability. The 7.1σ screening threshold is also a heuristic.
 
-### Real-data regression benchmark
+### Real-data regression benchmarks
 
-The workspace includes a **LOAD REAL KEPLER-10 DATA** action. It loads the bundled public Kepler Q6 long-cadence PDCSAP FITS product for Kepler-10 b (KIC 11904151), then applies the `SAP_QUALITY = 0` mask and searches a period interval of 0.75–0.95 days.
+The workspace provides separate **LOAD REAL KEPLER-10 DATA** and **LOAD REAL KEPLER-8 DATA** actions. Each loads a versioned, public MAST long-cadence PDCSAP FITS fixture locally, applies the mission-specific `SAP_QUALITY = 0` mask, and uses a narrow period range informed by the published reference ephemeris.
 
-The source product is `kplr011904151-2010265121752_llc.fits`. Its SHA-256 is `24221fb7c7c43353de09eb3d0aabe1f58c80d8f8e64da5f7733b8e7a4bf94f3f`. The original MAST download URL and provenance are recorded in [tests/fixtures/README.md](tests/fixtures/README.md). The fixture contains 4,398 FITS rows: 126 rows with invalid time/flux values are rejected, 467 finite rows are excluded by non-zero `SAP_QUALITY`, and 3,805 observations remain.
+| Confirmed target | Kepler data product | Archive reference period | Benchmark search interval |
+|---|---|---:|---:|
+| Kepler-10 b (KIC 11904151) | Q6: `kplr011904151-2010265121752_llc.fits` | 0.83749070 d | 0.75–0.95 d |
+| Kepler-8 b (KIC 006922244) | Q1: `kplr006922244-2009166043257_llc.fits` | 3.522498429 d | 3.3–3.75 d |
 
-Against the NASA Exoplanet Archive reference period of 0.83749070 days, this implementation recovered 0.8375538 days (about 5.4 seconds difference), 89 repeated events, a 1.5-hour box duration, and an approximate 177 ppm depth. After correcting the flux-error normalization, the weighted BLS depth uncertainty on this run was about 2.86 ppm and the BLS score about 62.0. The quoted uncertainty and score are still conditional on this simplified box model and the adopted noise estimate; correlated noise is not fully modeled.
+Both source URLs, source hashes, preprocessing notes and product attributions are recorded in [tests/fixtures/README.md](tests/fixtures/README.md). The Kepler-10 regression retains 3,805 quality-zero samples and recovered 0.8375538 days (about 5.4 seconds from the archive reference) on the documented build. The Kepler-8 regression independently verifies the 3.522498429-day signal on a different host star and observing quarter.
 
-**Important benchmark limitation:** the search interval is deliberately informed by Kepler-10 b's published period. This is a target-specific regression test of FITS parsing, quality masking, uncertainty units and local period refinement—not a blind planet search, a survey-completeness result, or independent planet confirmation. The benchmark action skips the coarse flux-permutation diagnostic; the general analysis workflow still exposes that diagnostic with its documented limitations.
+The regression suite also injects an additional 2,500-ppm box transit into the real Kepler-8 photometric noise and requires recovery of its preselected 2.37-day period. It creates an alternating-depth primary/secondary eclipse impostor on the same real observations and requires the odd/even screen to block the planet-candidate label. A time-scrambled real-data control must not recover the original coherent Kepler-8 period.
+
+**Important benchmark limitation:** the period ranges are deliberately informed by the published periods. These are target-specific regression and injection-recovery tests, not blind planet discovery, survey-completeness measurements, or independent confirmations. The injected binary is a controlled signal, not a substitute for a real catalogued eclipsing-binary dataset. The 2.37-day injection demonstrates recovery in one host's Q1 noise and cadence only; it does not establish a general detection-efficiency curve.
 
 ## Quick start
 
@@ -73,13 +78,13 @@ npm test runs JavaScript syntax checks and Node regression tests covering:
 - CSV and whitespace parsing, sorting, duplicate handling and invalid files.
 - Recovery of injected repeated transit periods.
 - Rejection of single-event and flat-noise false positives.
-- Quality-flag masking and weighted BLS depth/duration estimates.
+- Quality-flag masking, normalized flux-error weighting, weighted BLS depth/duration estimates, odd/even and secondary-eclipse controls.
 - Reproducibility and finite resolution of the permutation diagnostic.
-- FITS binary-table parsing, BJD reference handling, mission-specific SAP_QUALITY filtering and the real Kepler-10 Q6 period-recovery benchmark.
+- FITS binary-table parsing, BJD reference handling, mission-specific SAP_QUALITY filtering and the real Kepler-10 Q6 and Kepler-8 Q1 period-recovery benchmarks, a real-noise injection-recovery test, an eclipsing-binary impostor, a time-scrambled negative control and multi-scale block-bootstrap determinism.
 - MAST and NASA Exoplanet Archive request contracts.
 - Main page asset wiring.
 
-npm run test:e2e runs Playwright Chromium checks covering page load, background-worker demo analysis, real Kepler-10 Q6 benchmark loading, manual CSV upload, a mocked MAST → FITS → quality-filtered import, Exoplanet Archive rendering, and mobile layout overflow.
+npm run test:e2e runs Playwright Chromium checks covering page load, background-worker demo analysis, real Kepler-10 Q6 and Kepler-8 Q1 benchmark loading, manual CSV upload, a mocked MAST → FITS → quality-filtered import, Exoplanet Archive rendering, and mobile layout overflow.
 
 ## Input format
 
