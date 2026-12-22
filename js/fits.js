@@ -1017,7 +1017,9 @@ export function parseTessCutLightCurve(buffer, options = {}) {
       backgroundMethod: backgroundName,
       backgroundPixelCount: backgroundMode === "median"
         ? backgroundIndices.length
-        : backgroundPixelCount,
+        : backgroundMode === "pipeline"
+          ? sourceIndices.length
+          : 0,
       backgroundApplied: backgroundMode !== "none",
       backgroundWarning: rejectedBackgroundCount
         ? rejectedBackgroundCount + " cadences were excluded because a valid background estimate was unavailable."
