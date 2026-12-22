@@ -11,7 +11,7 @@ test.afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-function makeZip(entries, compression = "store") {
+async function makeZip(entries, compression = "store") {
   const crc32 = (bytes) => {
     let crc = 0xffffffff;
     for (const byte of bytes) {
@@ -29,7 +29,7 @@ function makeZip(entries, compression = "store") {
     const method = compression === "deflate" ? 8 : 0;
     let packed = raw;
     if (method === 8) {
-      const compressed = requireDeflate(raw);
+      const compressed = await requireDeflate(raw);
       packed = compressed;
     }
     const local = Buffer.alloc(30 + name.length);
@@ -128,7 +128,7 @@ test("TESSCut rejects invalid coordinates before making a network request", asyn
 });
 
 test("TESSCut downloads one sector, enforces area limits and extracts FITS entries", async () => {
-  const archive = makeZip([{ name: "tess-s0007-2-1_cutout.fits", data: fakeFits() }]);
+  const archive = await makeZip([{ name: "tess-s0007-2-1_cutout.fits", data: fakeFits() }]);
   let requested;
   globalThis.fetch = async (url, init) => {
     requested = new URL(url);
@@ -154,10 +154,10 @@ test("TESSCut archive extractor handles raw DEFLATE entries", async () => {
 });
 
 test("TESSCut archive extractor rejects unsafe names, corrupt CRC and unsupported compression", async () => {
-  const unsafe = makeZip([{ name: "../evil.fits", data: fakeFits() }]);
+  const unsafe = await makeZip([{ name: "../evil.fits", data: fakeFits() }]);
   await assert.rejects(extractTessCutZip(unsafe), /unsafe file path/);
 
-  const valid = makeZip([{ name: "pixel.fits", data: fakeFits() }]);
+  const valid = await makeZip([{ name: "pixel.fits", data: fakeFits() }]);
   const corrupted = Buffer.from(valid);
   corrupted[30 + "pixel.fits".length + 1] ^= 1;
   await assert.rejects(extractTessCutZip(corrupted), /CRC integrity check|invalid FITS/);
