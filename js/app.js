@@ -281,13 +281,13 @@ function renderMastResults(observations) {
     container.appendChild(button);
   }
 }
-function renderArchiveReference(reference, gaia = null) {
+function renderArchiveReference(reference, gaia = null, gaiaError = null) {
   const card = $("archive-reference");
   const content = $("archive-reference-content");
   content.replaceChildren();
   const hasReference = Boolean(reference?.rows?.length || reference?.aliases);
   const hasGaia = Boolean(gaia?.rows?.length);
-  if (!hasReference && !hasGaia) {
+  if (!hasReference && !hasGaia && !gaiaError) {
     card.hidden = true;
     return;
   }
@@ -362,12 +362,20 @@ function renderArchiveReference(reference, gaia = null) {
     content.appendChild(entry);
   }
 
-  if (gaia) {
+  if (gaia || gaiaError) {
     const label = document.createElement("div");
     label.className = "mast-result-note";
-    label.textContent = gaia.label || "ESA Gaia DR3 stellar cross-match";
+    label.textContent = gaiaError
+      ? "Gaia DR3 lookup unavailable: " + gaiaError
+      : (gaia.label || "Gaia DR3 stellar cross-match");
     content.appendChild(label);
-    for (const row of (gaia.rows || []).slice(0, 5)) {
+    if (gaia && !gaia.rows?.length) {
+      const note = document.createElement("div");
+      note.className = "mast-result-note";
+      note.textContent = "No Gaia DR3 source was returned within " + gaia.queryRadiusArcsec + " arcseconds of the MAST observation coordinates.";
+      content.appendChild(note);
+    }
+    for (const row of (gaia?.rows || []).slice(0, 5)) {
       const entry = document.createElement("div");
       entry.className = "reference-result";
       const title = document.createElement("strong");
@@ -439,6 +447,7 @@ async function searchNASA() {
   if (searchId !== state.searchId || searchSignal.aborted) return;
 
   let gaiaResult = null;
+  let gaiaError = null;
   if (mastResult.status === "fulfilled") {
     renderMastResults(mastResult.value);
     setStatus("MAST returned " + mastResult.value.length + " possible observations. Select one to import FITS data.", "success");
@@ -450,13 +459,19 @@ async function searchNASA() {
         Number.isFinite(Number(ra)) && Number.isFinite(Number(dec));
     });
     if (coordinateObservation) {
-      gaiaResult = await Promise.allSettled([
+      const settled = await Promise.allSettled([
         searchGaiaDR3(
           coordinateObservation.s_ra,
           coordinateObservation.s_dec,
           searchSignal
         )
       ]);
+      if (settled[0].status === "fulfilled") gaiaResult = settled[0].value;
+      else if (settled[0].reason?.name !== "AbortError") {
+        gaiaError = settled[0].reason?.message || "The public catalog request failed.";
+      }
+    } else {
+      gaiaError = "MAST did not provide usable sky coordinates for the matching observations.";
     }
   } else {
     $("mast-results").replaceChildren();
@@ -469,8 +484,7 @@ async function searchNASA() {
 
   if (searchId !== state.searchId || searchSignal.aborted) return;
   const archive = referenceResult.status === "fulfilled" ? referenceResult.value : null;
-  const gaia = gaiaResult?.[0]?.status === "fulfilled" ? gaiaResult[0].value : null;
-  renderArchiveReference(archive, gaia);
+  renderArchiveReference(archive, gaiaResult, gaiaError);
 }
 function wire() {
   $("file-input").addEventListener("change", (event) => loadFile(event.target.files[0]));
