@@ -169,6 +169,37 @@ test("a primary/secondary eclipsing-binary impostor fails the odd/even consisten
   assert.match(result.status, /eclipsing-binary/i);
 });
 
+test("a significant half-phase secondary eclipse is flagged independently", () => {
+  const parsed = loadKepler8();
+  const clean = analyzeLightCurve(parsed.points, {
+    minPeriodDays: 3.3,
+    maxPeriodDays: 3.75,
+    excludeFlagged: true,
+    bootstrapTrialsPerBlock: 0
+  }).points;
+  const period = 2.4;
+  const injected = injectBox(clean, {
+    period,
+    epoch: clean[0].time + 0.73,
+    durationHours: 3.2,
+    primaryDepth: 0.02,
+    secondaryDepth: 0.015
+  });
+  const result = analyzeLightCurve(injected, {
+    minPeriodDays: 2.2,
+    maxPeriodDays: 2.6,
+    excludeFlagged: true,
+    bootstrapTrialsPerBlock: 0
+  });
+  assert.ok(result.periodDays, "the primary eclipse period should be recovered");
+  assert.ok(Math.abs(result.periodDays - period) * 24 * 60 < 5);
+  assert.ok(result.eclipsingBinaryFlags.includes("SECONDARY_ECLIPSE"),
+    "a significant phase-0.5 eclipse must be reported even when odd/even depths are similar");
+  assert.ok(result.secondaryDepthSigma >= 4.5);
+  assert.equal(result.candidate, false);
+  assert.match(result.status, /eclipsing-binary/i);
+});
+
 test("time-scrambled real Kepler data is a negative control, not a recovered planet", () => {
   const parsed = loadKepler8();
   const clean = analyzeLightCurve(parsed.points, {
