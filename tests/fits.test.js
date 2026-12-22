@@ -12,12 +12,17 @@ function makeHeader(cards) {
   const padded = text.padEnd(Math.ceil(text.length / 2880) * 2880, " ");
   return new TextEncoder().encode(padded);
 }
-function makeTestFits() {
+function makeTestFits(includeImageExtension = false) {
   const primary = makeHeader([
     ["SIMPLE", true], ["BITPIX", 8], ["NAXIS", 0], ["EXTEND", true], ["BJDREFI", 2457000]
   ]);
   const count = 12;
   const rowLength = 20;
+  const imageExtension = includeImageExtension ? makeHeader([
+    ["XTENSION", "IMAGE"], ["BITPIX", -32], ["NAXIS", 2], ["NAXIS1", 1000],
+    ["NAXIS2", 1000], ["PCOUNT", 0], ["GCOUNT", 1]
+  ]) : null;
+  const imageBytes = includeImageExtension ? new Uint8Array(Math.ceil(4_000_000 / 2880) * 2880) : null;
   const extension = makeHeader([
     ["XTENSION", "BINTABLE"], ["BITPIX", 8], ["NAXIS", 2], ["NAXIS1", rowLength],
     ["NAXIS2", count], ["PCOUNT", 0], ["GCOUNT", 1], ["TFIELDS", 4], ["EXTNAME", "LIGHTCURVE"],
@@ -27,12 +32,19 @@ function makeTestFits() {
     ["TTYPE4", "QUALITY"], ["TFORM4", "1J"]
   ]);
   const dataLength = Math.ceil(count * rowLength / 2880) * 2880;
-  const buffer = new ArrayBuffer(primary.length + extension.length + dataLength);
+  const buffer = new ArrayBuffer(primary.length + (imageExtension ? imageExtension.length + imageBytes.length : 0) + extension.length + dataLength);
   const bytes = new Uint8Array(buffer);
   bytes.set(primary, 0);
-  bytes.set(extension, primary.length);
+  let extensionStart = primary.length;
+  if (imageExtension) {
+    bytes.set(imageExtension, extensionStart);
+    extensionStart += imageExtension.length;
+    bytes.set(imageBytes, extensionStart);
+    extensionStart += imageBytes.length;
+  }
+  bytes.set(extension, extensionStart);
   const view = new DataView(buffer);
-  const dataStart = primary.length + extension.length;
+  const dataStart = extensionStart + extension.length;
   for (let row = 0; row < count; row += 1) {
     const offset = dataStart + row * rowLength;
     view.setFloat64(offset, row * 0.02, false);
@@ -62,4 +74,12 @@ test("FITS parser can conservatively discard non-zero quality flags", () => {
 
 test("rejects a non-FITS binary payload with a useful error", () => {
   assert.throws(() => parseFitsLightCurve(new ArrayBuffer(20)), /valid FITS/);
+});
+
+
+test("skips a padded float IMAGE extension before the light-curve binary table", () => {
+  const parsed = parseFitsLightCurve(makeTestFits(true), { excludeFlagged: false });
+  assert.equal(parsed.points.length, 12);
+  assert.equal(parsed.points[0].time, 2457000);
+  assert.equal(parsed.metadata.fluxColumn, "PDCSAP_FLUX");
 });
