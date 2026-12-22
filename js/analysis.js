@@ -481,6 +481,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     noiseEstimator: noiseEstimate.method,
     snr,
     eventCount,
+    eventCountDefinition: "Transit windows with at least two sampled observations whose event median is below baseline by at least the larger of one median standard error or 25% of the folded transit depth; this is a coverage/consistency count, not independent per-event confirmation.",
     hasRepeatedTransit,
     candidate,
     status: binaryDiagnostics.flags.includes("ODD_EVEN_DEPTH_MISMATCH") || binaryDiagnostics.flags.includes("SECONDARY_ECLIPSE")
