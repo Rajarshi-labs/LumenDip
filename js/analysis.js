@@ -13,7 +13,7 @@ function quantile(values, q) {
 function wrapPhase(value) {
   return ((value % 1) + 1) % 1;
 }
-function countObservedEvents(points, period, epoch, durationFraction, noise, baseline) {
+function countObservedEvents(points, period, epoch, durationFraction, noise, baseline, expectedDepth) {
   const byCycle = new Map();
   for (const point of points) {
     const cycle = Math.round((point.time - epoch) / period);
@@ -25,11 +25,11 @@ function countObservedEvents(points, period, epoch, durationFraction, noise, bas
   }
   let events = 0;
   for (const samples of byCycle.values()) {
-    if (samples.length < 2) continue;
+    if (samples.length < 3) continue;
     const eventMedian = median(samples);
     // A phase-window crossing is an event only when that individual cycle
     // contains a measurable dip, not merely baseline points at the same phase.
-    if (baseline - eventMedian > Math.max(noise * 1.8, 1e-6)) events += 1;
+    if (baseline - eventMedian > Math.max(noise * 4, expectedDepth * 0.25, 1e-6)) events += 1;
   }
   return events;
 }
@@ -76,7 +76,7 @@ function searchBoxLeastSquares(points, minPeriod, maxPeriod, noise, baseline) {
       }
     }
   }
-  if (best) best.events = countObservedEvents(points, best.period, best.epoch, best.durationFraction, noise, baseline);
+  if (best) best.events = countObservedEvents(points, best.period, best.epoch, best.durationFraction, noise, baseline, best.depth);
   return best;
 }
 
