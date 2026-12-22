@@ -101,12 +101,16 @@ function evaluatePeriod(points, weights, period, origin, bins, durationsHours, n
       const snr = depth / depthError;
       if (!best || snr > best.score) {
         const centerPhase = wrapPhase((start + width / 2) / bins);
+        const effectiveDurationDays = width / bins * period;
         best = {
           period,
           epoch: origin + centerPhase * period,
-          durationDays,
-          durationHours: durationDays * 24,
-          durationFraction: durationDays / period,
+          durationDays: effectiveDurationDays,
+          durationHours: effectiveDurationDays * 24,
+          requestedDurationDays: durationDays,
+          requestedDurationHours: durationDays * 24,
+          durationFraction: effectiveDurationDays / period,
+          phaseBinWidth: width,
           depth,
           depthError,
           score: snr,
@@ -517,6 +521,8 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     secondaryDepthSigma: binaryDiagnostics.secondaryDepthSigma ?? null,
     primaryEventsByParity: binaryDiagnostics.primaryEventsByParity ?? [],
     bestDurationHours: best ? best.durationHours : null,
+    requestedDurationHours: best ? best.requestedDurationHours : null,
+    fittedPhaseBinWidth: best ? best.phaseBinWidth : null,
     durationsSearchedHours: search.durationsHours || [],
     frequencyStep: search.frequencyStep || null,
     recommendedFrequencyStep: search.recommendedFrequencyStep || null
