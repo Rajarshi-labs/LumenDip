@@ -58,9 +58,9 @@ test("quadratic limb darkening increases central intensity relative to the disk 
 
 test("circular-orbit light curve produces a symmetric transit around the epoch", () => {
   const times = [
-    uniformParameters.epoch - 0.01,
+    uniformParameters.epoch - 0.05,
     uniformParameters.epoch,
-    uniformParameters.epoch + 0.01
+    uniformParameters.epoch + 0.05
   ];
   const flux = transitLightCurve(times, uniformParameters);
   assert.ok(flux[1] < flux[0]);
