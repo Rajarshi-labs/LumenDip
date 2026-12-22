@@ -93,7 +93,7 @@ function render() {
     const blockDetail = (a.bootstrapBlockResults || []).map((item) =>
       item.blockLengthObservations + "-cadence: " + item.exceedances + "/" + item.surrogates
     ).join(", ");
-    notes.push("Moving-block residual bootstrap exceedance rate (not an FAP): conservative maximum " + percent + "% (" +
+    notes.push("Moving-block residual bootstrap exceedance rate (not a formal false-alarm probability): conservative maximum " + percent + "% (" +
       blockDetail + "; " + a.bootstrapTotalSurrogates + " total surrogates). This preserves local correlations inside blocks but is not a calibrated false-alarm probability.");
   }
   if (a) notes.push(a.hasRepeatedTransit
