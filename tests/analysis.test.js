@@ -129,17 +129,17 @@ test("moving-block residual bootstrap is reproducible across multiple correlatio
     const noise = ((seed / 4294967295) - 0.5) * 0.001;
     points.push({ time, flux: 1 - (inTransit ? depth : 0) + noise, error: 0.0005 });
   }
-  const options = { minPeriodDays: 2.5, maxPeriodDays: 4.2, falseAlarmTrials: 8, falseAlarmSeed: 77 };
+  const options = { minPeriodDays: 2.5, maxPeriodDays: 4.2, bootstrapTrialsPerBlock: 8, bootstrapSeed: 77 };
   const first = analyzeLightCurve(points, options);
   const second = analyzeLightCurve(points, options);
-  assert.ok(first.falseAlarmProbability >= 1 / 9);
-  assert.ok(first.falseAlarmProbability <= 1);
-  assert.equal(first.falseAlarmTrials, 8);
-  assert.equal(first.falseAlarmResolution, 1 / 9);
-  assert.deepEqual(first.falseAlarmBlockLengths, [6, 12, 24]);
-  assert.equal(first.falseAlarmTotalTrials, 24);
-  assert.match(first.falseAlarmMethod, /Moving-block residual bootstrap/);
-  assert.equal(first.falseAlarmProbability, second.falseAlarmProbability);
-  assert.equal(first.falseAlarmExceedances, second.falseAlarmExceedances);
-  assert.deepEqual(first.falseAlarmBlockResults, second.falseAlarmBlockResults);
+  assert.ok(first.bootstrapExceedanceRate >= 1 / 9);
+  assert.ok(first.bootstrapExceedanceRate <= 1);
+  assert.equal(first.bootstrapTrialsPerBlock, 8);
+  assert.equal(first.bootstrapResolution, 1 / 9);
+  assert.deepEqual(first.bootstrapBlockLengths, [6, 12, 24]);
+  assert.equal(first.bootstrapTotalSurrogates, 24);
+  assert.match(first.bootstrapMethod, /Moving-block residual bootstrap/);
+  assert.equal(first.bootstrapExceedanceRate, second.bootstrapExceedanceRate);
+  assert.equal(first.bootstrapWorstScaleExceedances, second.bootstrapWorstScaleExceedances);
+  assert.deepEqual(first.bootstrapBlockResults, second.bootstrapBlockResults);
 });
