@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { analyzeLightCurve } from "../js/analysis.js";
 import { prepareLightCurve } from "../js/data-preparation.js";
-import { estimateRobustNoise } from "../js/statistics.js";
+import { estimateRobustNoise, median, quantile } from "../js/statistics.js";
 
 function seededNormalSeries(count, sigma, seed = 45) {
   let state = seed >>> 0;
@@ -56,8 +56,10 @@ test("analysis baseline is the full-sample median rather than the upper-half med
     maxPeriodDays: 2000,
     bootstrapTrialsPerBlock: 0
   });
-  const empiricalMedian = noise.slice().sort((a, b) => a - b)[Math.floor(noise.length / 2)];
-  assert.ok(Math.abs(result.baselineNormalized - result.baselineFlux / result.baselineFlux - empiricalMedian) < 0.00005);
+  const empiricalMedian = median(noise);
+  const empiricalUpperQuartile = quantile(noise, 0.75);
+  const expectedNormalizedMedian = (1 + empiricalMedian) / (1 + empiricalUpperQuartile);
+  assert.ok(Math.abs(result.baselineNormalized - expectedNormalizedMedian) < 1e-12);
   assert.ok(Math.abs(result.noisePpm - 1000) < 50,
     `reported noise should match the injected 1,000 ppm scatter; got ${result.noisePpm} ppm`);
   assert.equal(result.noiseEstimator.includes("full-sample Gaussian-scaled MAD"), true);
