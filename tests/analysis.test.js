@@ -117,7 +117,7 @@ test("weighted BLS returns a physically positive depth uncertainty and duration"
 });
 
 
-test("permutation false-alarm diagnostic is reproducible and reports its finite resolution", () => {
+test("moving-block residual bootstrap is reproducible across multiple correlation scales", () => {
   const period = 3.4, epoch = 1.7, depth = 0.035, duration = 0.14;
   const points = [];
   let seed = 17;
@@ -136,6 +136,10 @@ test("permutation false-alarm diagnostic is reproducible and reports its finite 
   assert.ok(first.falseAlarmProbability <= 1);
   assert.equal(first.falseAlarmTrials, 8);
   assert.equal(first.falseAlarmResolution, 1 / 9);
+  assert.deepEqual(first.falseAlarmBlockLengths, [6, 12, 24]);
+  assert.equal(first.falseAlarmTotalTrials, 24);
+  assert.match(first.falseAlarmMethod, /Moving-block residual bootstrap/);
   assert.equal(first.falseAlarmProbability, second.falseAlarmProbability);
   assert.equal(first.falseAlarmExceedances, second.falseAlarmExceedances);
+  assert.deepEqual(first.falseAlarmBlockResults, second.falseAlarmBlockResults);
 });
