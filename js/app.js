@@ -5,6 +5,7 @@ import { AnalysisWorkerClient } from "./analysis-client.js";
 import { foldLightCurve } from "./analysis.js";
 import { drawLightCurve, drawPhaseCurve } from "./chart.js";
 import { searchMastLightCurves, getMastLightCurveProducts, downloadMastProduct, searchExoplanetArchive } from "./mast.js";
+import { searchGaiaDR3 } from "./catalogs.js";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -280,43 +281,124 @@ function renderMastResults(observations) {
     container.appendChild(button);
   }
 }
-function renderArchiveReference(reference) {
+function renderArchiveReference(reference, gaia = null, gaiaError = null) {
   const card = $("archive-reference");
   const content = $("archive-reference-content");
   content.replaceChildren();
-  if (!reference?.rows?.length) {
+  const hasReference = Boolean(reference?.rows?.length || reference?.aliases);
+  if (!hasReference && !gaia && !gaiaError) {
     card.hidden = true;
     return;
   }
   card.hidden = false;
-  const label = document.createElement("div");
-  label.className = "mast-result-note";
-  label.textContent = reference.label || "NASA Exoplanet Archive cross-check";
-  content.appendChild(label);
-  for (const row of reference.rows.slice(0, 8)) {
+
+  if (hasReference) {
+    const label = document.createElement("div");
+    label.className = "mast-result-note";
+    label.textContent = reference.label || "NASA Exoplanet Archive cross-check";
+    content.appendChild(label);
+  }
+
+  if (reference?.aliases) {
+    const alias = reference.aliases;
+    const summary = document.createElement("div");
+    summary.className = "mast-result-note";
+    const hostAliases = (alias.hostAliases || []).slice(0, 5).join(", ");
+    const planetNames = (alias.planets || []).map((planet) => planet.name).slice(0, 5).join(", ");
+    summary.textContent = "Resolved " + alias.requestedName + " → " + alias.resolvedName +
+      (hostAliases ? ". Host catalog IDs: " + hostAliases : "") +
+      (planetNames ? ". System planets: " + planetNames : "") + ".";
+    content.appendChild(summary);
+  }
+
+  for (const row of (reference?.rows || []).slice(0, 8)) {
     const entry = document.createElement("div");
     entry.className = "reference-result";
     const isKepler = row.kepoi_name !== undefined;
+    const isToi = row.toi !== undefined;
+    const isPlanetarySystem = row.pl_name !== undefined;
     const title = document.createElement("strong");
-    title.textContent = (isKepler ? row.kepoi_name : "TOI " + row.toi) + " · " +
-      (row.koi_disposition || row.tfopwg_disp || "Disposition unavailable");
+    const name = isPlanetarySystem
+      ? row.pl_name
+      : isKepler
+        ? row.kepoi_name
+        : isToi
+          ? "TOI " + row.toi
+          : "Archive entry";
+    const classification = row.koi_disposition || row.tfopwg_disp ||
+      row.discoverymethod || "Disposition unavailable";
+    title.textContent = name + " · " + classification;
     const detail = document.createElement("small");
-    detail.textContent = isKepler
-      ? [
-          row.koi_period ? "period " + number(Number(row.koi_period), 5) + " d" : "",
-          row.koi_duration ? "duration " + number(Number(row.koi_duration), 2) + " h" : "",
-          row.koi_depth ? "depth " + number(Number(row.koi_depth), 0) + " ppm" : "",
-          row.koi_prad ? "radius " + number(Number(row.koi_prad), 2) + " R⊕" : ""
-        ].filter(Boolean).join(" · ") || "No numeric transit parameters supplied."
-      : [
-          row.pl_orbper ? "period " + number(Number(row.pl_orbper), 5) + " d" : "",
-          row.pl_trandurh ? "duration " + number(Number(row.pl_trandurh), 2) + " h" : "",
-          row.pl_trandep ? "depth " + number(Number(row.pl_trandep), 0) + " ppm" : "",
-          row.pl_rade ? "radius " + number(Number(row.pl_rade), 2) + " R⊕" : "",
-          row.st_rad ? "star " + number(Number(row.st_rad), 2) + " R☉" : ""
-        ].filter(Boolean).join(" · ") || "No numeric transit parameters supplied.";
+    if (isKepler) {
+      detail.textContent = [
+        row.koi_period ? "period " + number(Number(row.koi_period), 5) + " d" : "",
+        row.koi_duration ? "duration " + number(Number(row.koi_duration), 2) + " h" : "",
+        row.koi_depth ? "depth " + number(Number(row.koi_depth), 0) + " ppm" : "",
+        row.koi_prad ? "radius " + number(Number(row.koi_prad), 2) + " R⊕" : ""
+      ].filter(Boolean).join(" · ") || "No numeric transit parameters supplied.";
+    } else if (isToi) {
+      detail.textContent = [
+        row.pl_orbper ? "period " + number(Number(row.pl_orbper), 5) + " d" : "",
+        row.pl_trandurh ? "duration " + number(Number(row.pl_trandurh), 2) + " h" : "",
+        row.pl_trandep ? "depth " + number(Number(row.pl_trandep), 0) + " ppm" : "",
+        row.pl_rade ? "radius " + number(Number(row.pl_rade), 2) + " R⊕" : "",
+        row.st_rad ? "star " + number(Number(row.st_rad), 2) + " R☉" : ""
+      ].filter(Boolean).join(" · ") || "No numeric transit parameters supplied.";
+    } else if (isPlanetarySystem) {
+      detail.textContent = [
+        row.hostname ? "host " + row.hostname : "",
+        row.pl_orbper ? "period " + number(Number(row.pl_orbper), 5) + " d" : "",
+        row.pl_trandur ? "duration " + number(Number(row.pl_trandur), 2) + " h" : "",
+        row.pl_trandep ? "depth " + number(Number(row.pl_trandep) * 10000, 0) + " ppm" : "",
+        row.pl_rade ? "radius " + number(Number(row.pl_rade), 2) + " R⊕" : "",
+        row.st_rad ? "star " + number(Number(row.st_rad), 2) + " R☉" : "",
+        row.st_teff ? "temperature " + number(Number(row.st_teff), 0) + " K" : ""
+      ].filter(Boolean).join(" · ") || "No numeric planetary parameters supplied.";
+    } else {
+      detail.textContent = "No additional parameter values supplied.";
+    }
     entry.append(title, detail);
     content.appendChild(entry);
+  }
+
+  if (gaia || gaiaError) {
+    const label = document.createElement("div");
+    label.className = "mast-result-note";
+    label.textContent = gaiaError
+      ? "Gaia DR3 lookup unavailable: " + gaiaError
+      : (gaia.label || "Gaia DR3 stellar cross-match");
+    content.appendChild(label);
+    if (gaia && !gaia.rows?.length) {
+      const note = document.createElement("div");
+      note.className = "mast-result-note";
+      note.textContent = "No Gaia DR3 source was returned within " + gaia.queryRadiusArcsec + " arcseconds of the MAST observation coordinates.";
+      content.appendChild(note);
+    }
+    for (const row of (gaia?.rows || []).slice(0, 5)) {
+      const entry = document.createElement("div");
+      entry.className = "reference-result";
+      const title = document.createElement("strong");
+      const separation = row.separation_arcsec === null || row.separation_arcsec === undefined ||
+        row.separation_arcsec === "" ? NaN : Number(row.separation_arcsec);
+      const sourceId = row.source_id === null || row.source_id === undefined || row.source_id === ""
+        ? "source ID unavailable"
+        : String(row.source_id);
+      title.textContent = "Gaia DR3 " + sourceId +
+        (Number.isFinite(separation) ? " · " + number(separation, 2) + "″ from target" : "");
+      const detail = document.createElement("small");
+      const available = (value) => value !== null && value !== undefined &&
+        value !== "" && Number.isFinite(Number(value));
+      detail.textContent = [
+        available(row.parallax) ? "parallax " + number(Number(row.parallax), 3) + " mas" : "",
+        available(row.parallax_error) ? "parallax error " + number(Number(row.parallax_error), 3) + " mas" : "",
+        available(row.pmra) ? "PM RA " + number(Number(row.pmra), 2) + " mas/yr" : "",
+        available(row.pmdec) ? "PM Dec " + number(Number(row.pmdec), 2) + " mas/yr" : "",
+        available(row.phot_g_mean_mag) ? "G " + number(Number(row.phot_g_mean_mag), 2) + " mag" : "",
+        row.phot_variable_flag ? "variability " + row.phot_variable_flag : ""
+      ].filter(Boolean).join(" · ") || "Gaia DR3 source matched; this catalog row has no additional displayed astrometric values.";
+      entry.append(title, detail);
+      content.appendChild(entry);
+    }
   }
 }
 async function chooseMastObservation(observation, button) {
@@ -353,21 +435,68 @@ async function searchNASA() {
   state.importAbort?.abort();
   state.importAbort = null;
   state.mastAbort = new AbortController();
+  const searchSignal = state.mastAbort.signal;
   $("mast-results").replaceChildren();
   $("archive-reference").hidden = true;
   const mission = $("mast-mission").value;
   const note = document.createElement("div");
   note.className = "mast-result-loading";
-  note.textContent = "Searching MAST and the NASA Exoplanet Archive…";
+  note.textContent = "Searching MAST, the NASA Exoplanet Archive and Gaia DR3…";
   $("mast-results").appendChild(note);
-  const [mastResult, referenceResult] = await Promise.allSettled([
-    searchMastLightCurves(target, mission, state.mastAbort.signal),
-    searchExoplanetArchive(target, state.mastAbort.signal)
+  const [initialMastResult, referenceResult] = await Promise.allSettled([
+    searchMastLightCurves(target, mission, searchSignal),
+    searchExoplanetArchive(target, searchSignal)
   ]);
-  if (searchId !== state.searchId) return;
+  let mastResult = initialMastResult;
+  if (
+    mastResult.status === "rejected" &&
+    /no kepler, k2 or tess light-curve observations matched/i.test(mastResult.reason?.message || "") &&
+    referenceResult.status === "fulfilled"
+  ) {
+    const hostCatalogIds = (referenceResult.value.aliases?.hostAliases || [])
+      .map(String)
+      .filter((alias) => /^(?:KIC|TIC)\s*\d{5,14}$/i.test(alias))
+      .slice(0, 2);
+    for (const alias of hostCatalogIds) {
+      if (searchSignal.aborted) break;
+      const retry = await Promise.allSettled([
+        searchMastLightCurves(alias, mission, searchSignal)
+      ]);
+      if (retry[0].status === "fulfilled") {
+        mastResult = retry[0];
+        break;
+      }
+    }
+  }
+  if (searchId !== state.searchId || searchSignal.aborted) return;
+
+  let gaiaResult = null;
+  let gaiaError = null;
   if (mastResult.status === "fulfilled") {
     renderMastResults(mastResult.value);
     setStatus("MAST returned " + mastResult.value.length + " possible observations. Select one to import FITS data.", "success");
+    const coordinateObservation = mastResult.value.find((observation) => {
+      const ra = observation?.s_ra;
+      const dec = observation?.s_dec;
+      return ra !== null && ra !== undefined && String(ra).trim() !== "" &&
+        dec !== null && dec !== undefined && String(dec).trim() !== "" &&
+        Number.isFinite(Number(ra)) && Number.isFinite(Number(dec));
+    });
+    if (coordinateObservation) {
+      const settled = await Promise.allSettled([
+        searchGaiaDR3(
+          coordinateObservation.s_ra,
+          coordinateObservation.s_dec,
+          searchSignal
+        )
+      ]);
+      if (settled[0].status === "fulfilled") gaiaResult = settled[0].value;
+      else if (settled[0].reason?.name !== "AbortError") {
+        gaiaError = settled[0].reason?.message || "The public catalog request failed.";
+      }
+    } else {
+      gaiaError = "MAST did not provide usable sky coordinates for the matching observations.";
+    }
   } else {
     $("mast-results").replaceChildren();
     const error = document.createElement("div");
@@ -376,7 +505,10 @@ async function searchNASA() {
     $("mast-results").appendChild(error);
     setStatus(error.textContent, "error");
   }
-  if (referenceResult.status === "fulfilled") renderArchiveReference(referenceResult.value);
+
+  if (searchId !== state.searchId || searchSignal.aborted) return;
+  const archive = referenceResult.status === "fulfilled" ? referenceResult.value : null;
+  renderArchiveReference(archive, gaiaResult, gaiaError);
 }
 function wire() {
   $("file-input").addEventListener("change", (event) => loadFile(event.target.files[0]));
