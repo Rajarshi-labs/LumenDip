@@ -38,8 +38,18 @@ async function withRequestTimeout(signal, timeoutMs, operation) {
   );
   if (signal?.aborted) forwardAbort();
   else signal?.addEventListener("abort", forwardAbort, { once: true });
+  let rejectAbort;
+  const abortPromise = new Promise((_, reject) => { rejectAbort = reject; });
+  const rejectOnAbort = () => rejectAbort(
+    controller.signal.reason || new DOMException("TESSCut request was cancelled.", "AbortError")
+  );
+  controller.signal.addEventListener("abort", rejectOnAbort, { once: true });
+  if (controller.signal.aborted) rejectOnAbort();
   try {
-    return await operation(controller.signal);
+    return await Promise.race([
+      Promise.resolve().then(() => operation(controller.signal)),
+      abortPromise
+    ]);
   } catch (error) {
     if (timedOut) throw timeoutError(duration);
     if (signal?.aborted) {
@@ -47,6 +57,7 @@ async function withRequestTimeout(signal, timeoutMs, operation) {
     }
     throw error;
   } finally {
+    controller.signal.removeEventListener("abort", rejectOnAbort);
     clearTimeout(timer);
     signal?.removeEventListener("abort", forwardAbort);
   }
