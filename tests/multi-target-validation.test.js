@@ -356,3 +356,72 @@ test("real Kepler noise injection matrix measures recovery across period, depth 
   assert.ok(byTarget["Kepler-8 Q1"] >= 2,
     "at least the two high-depth 2.1-day Kepler-8 Q1 controls must remain recoverable: " + JSON.stringify(outcomes.filter((item) => item.target === "Kepler-8 Q1")));
 });
+
+
+test("measures whether gap-aware detrending improves Kepler-8 real-noise injection recovery", (t) => {
+  const parsed = loadKepler8();
+  const clean = prepareLightCurve(parsed.points, { excludeFlagged: true }).points;
+  const periodCases = [
+    { period: 2.1, minPeriodDays: 1.85, maxPeriodDays: 2.35 },
+    { period: 4.5, minPeriodDays: 4.2, maxPeriodDays: 4.8 }
+  ];
+  const depthsPpm = [1000, 2500];
+  const durationsHours = [1.5, 3];
+  const windowsDays = [2, 5];
+  const summary = [];
+
+  for (const periodCase of periodCases) {
+    for (const depthPpm of depthsPpm) {
+      for (const durationHours of durationsHours) {
+        const epoch = clean[0].time + (clean[1].time - clean[0].time) * 10;
+        const injected = injectBox(clean, {
+          period: periodCase.period,
+          epoch,
+          durationHours,
+          primaryDepth: depthPpm / 1e6
+        });
+        for (const windowDays of windowsDays) {
+          const result = analyzeLightCurve(injected, {
+            minPeriodDays: periodCase.minPeriodDays,
+            maxPeriodDays: periodCase.maxPeriodDays,
+            maxPeriodTrials: 1800,
+            bins: 256,
+            oversample: 5,
+            excludeFlagged: true,
+            detrendWindowDays: windowDays,
+            bootstrapTrialsPerBlock: 0
+          });
+          assert.equal(result.detrending?.windowDays, windowDays,
+            "the requested gap-aware detrending window must be applied");
+          const errorMinutes = result.periodDays
+            ? Math.abs(result.periodDays - periodCase.period) * 24 * 60
+            : Infinity;
+          summary.push({
+            periodDays: periodCase.period,
+            depthPpm,
+            durationHours,
+            detrendWindowDays: windowDays,
+            recoveredPeriodDays: result.periodDays,
+            periodErrorMinutes: Number.isFinite(errorMinutes) ? Number(errorMinutes.toFixed(2)) : null,
+            events: result.eventCount,
+            recovered: errorMinutes <= 5 && result.eventCount >= 2
+          });
+        }
+      }
+    }
+  }
+
+  const byWindow = Object.fromEntries(windowsDays.map((window) => [
+    window,
+    summary.filter((item) => item.detrendWindowDays === window && item.recovered).length
+  ]));
+  t.diagnostic("Kepler-8 detrending sensitivity matrix: " + JSON.stringify({
+    totalPerWindow: 8,
+    recoveredByWindow: byWindow,
+    outcomes: summary
+  }));
+  assert.equal(summary.length, 16);
+  assert.ok(summary.every((item) => Number.isFinite(item.events)));
+  assert.ok(byWindow[2] >= 2, "2-day detrending must retain the measured recovery floor");
+  assert.ok(byWindow[5] >= 2, "5-day detrending must retain the measured recovery floor");
+});
