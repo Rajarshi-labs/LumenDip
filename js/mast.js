@@ -100,9 +100,9 @@ export async function downloadMastProduct(product, signal) {
 }
 export async function searchExoplanetArchive(target, signal) {
   const clean = String(target || "").trim();
-  const tic = clean.match(/^(?:TIC\\s*)?(\\d{5,14})$/i);
-  const toi = clean.match(/^TOI[-\\s]?(\\d{1,6}(?:\\.\\d{1,2})?)$/i);
-  const kic = clean.match(/^(?:KIC\\s*)?(\\d{5,12})$/i);
+  const tic = clean.match(/^(?:TIC\s*)?(\d{5,14})$/i);
+  const toi = clean.match(/^TOI[-\s]?(\d{1,6}(?:\.\d{1,2})?)$/i);
+  const kic = clean.match(/^(?:KIC\s*)?(\d{5,12})$/i);
   let query = null;
   let label = "";
   if (tic) {
