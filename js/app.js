@@ -85,16 +85,16 @@ function render() {
   }
   if (a?.searchWasSampled) notes.push("Period search used a uniform " + a.searchPointCount.toLocaleString() + "-point sample.");
   if (a?.periodGridLimited) notes.push("Period grid was capped at " + a.periodTrialCount.toLocaleString() + " trials; refine the period range for more precision.");
-  if (a?.hasRepeatedTransit && (a.falseAlarmProbability === null || a.falseAlarmProbability === undefined)) {
+  if (a?.hasRepeatedTransit && (a.bootstrapExceedanceRate === null || a.bootstrapExceedanceRate === undefined)) {
     notes.push("Candidate screening withheld: the moving-block residual bootstrap was skipped or could not run; no low false-alarm rate is assumed.");
   }
-  if (a?.falseAlarmProbability !== null && a?.falseAlarmProbability !== undefined) {
-    const percent = (a.falseAlarmProbability * 100).toFixed(1);
-    const blockDetail = (a.falseAlarmBlockResults || []).map((item) =>
+  if (a?.bootstrapExceedanceRate !== null && a?.bootstrapExceedanceRate !== undefined) {
+    const percent = (a.bootstrapExceedanceRate * 100).toFixed(1);
+    const blockDetail = (a.bootstrapBlockResults || []).map((item) =>
       item.blockLengthObservations + "-cadence: " + item.exceedances + "/" + item.trials
     ).join(", ");
-    notes.push("Moving-block residual bootstrap: conservative maximum " + percent + "% (" +
-      blockDetail + "; " + a.falseAlarmTotalTrials + " total surrogates). This preserves local correlations inside blocks but is not a calibrated false-alarm probability.");
+    notes.push("Moving-block residual bootstrap exceedance rate (not an FAP): conservative maximum " + percent + "% (" +
+      blockDetail + "; " + a.bootstrapTotalSurrogates + " total surrogates). This preserves local correlations inside blocks but is not a calibrated false-alarm probability.");
   }
   if (a) notes.push(a.hasRepeatedTransit
     ? "Repeated box-shaped dips were found. The BLS depth SNR is a ranking statistic; the moving-block residual bootstrap is a diagnostic, not a calibrated false-alarm probability."
@@ -133,8 +133,8 @@ async function analyze(points, fileName, metadata = null) {
       excludeFlagged: $("exclude-flagged").checked,
       maxPeriodTrials: 3500,
       oversample: 5,
-      falseAlarmTrials: metadata?.benchmark ? 0 : 24,
-      falseAlarmSeed: 20261222
+      bootstrapTrialsPerBlock: metadata?.benchmark ? 0 : 24,
+      bootstrapSeed: 20261222
     }, analysisId);
     if (analysisId !== state.analysisId) return;
     state.analysis = result;
