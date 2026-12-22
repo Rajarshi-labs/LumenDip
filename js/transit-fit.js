@@ -81,6 +81,96 @@ function vectorDistance(left, right, scales) {
   return Math.sqrt(sum);
 }
 
+function invertMatrix(matrix) {
+  const size = matrix.length;
+  const augmented = matrix.map((row, index) => [
+    ...row,
+    ...Array.from({ length: size }, (_, column) => Number(index === column))
+  ]);
+  for (let column = 0; column < size; column += 1) {
+    let pivotRow = column;
+    for (let row = column + 1; row < size; row += 1) {
+      if (Math.abs(augmented[row][column]) > Math.abs(augmented[pivotRow][column])) pivotRow = row;
+    }
+    const pivot = augmented[pivotRow][column];
+    if (!Number.isFinite(pivot) || Math.abs(pivot) < 1e-12) return null;
+    [augmented[column], augmented[pivotRow]] = [augmented[pivotRow], augmented[column]];
+    for (let index = 0; index < 2 * size; index += 1) augmented[column][index] /= pivot;
+    for (let row = 0; row < size; row += 1) {
+      if (row === column) continue;
+      const factor = augmented[row][column];
+      for (let index = 0; index < 2 * size; index += 1) {
+        augmented[row][index] -= factor * augmented[column][index];
+      }
+    }
+  }
+  return augmented.map((row) => row.slice(size));
+}
+
+function estimateConditionalUncertainties(vector, data, fixed, options, fitted) {
+  const scales = [
+    Math.max(fixed.durationDays, 1e-3),
+    Math.max(Math.abs(vector[1]), 0.01),
+    1,
+    Math.max(Math.abs(vector[3]), 0.5),
+    Math.max(fixed.noise, 1e-4)
+  ];
+  const matrix = Array.from({ length: vector.length }, () => Array(vector.length).fill(0));
+  const derivatives = [];
+  const fraction = 1e-4;
+
+  for (let parameter = 0; parameter < vector.length; parameter += 1) {
+    const step = scales[parameter] * fraction;
+    const plus = vector.slice();
+    const minus = vector.slice();
+    plus[parameter] += step;
+    minus[parameter] -= step;
+    const high = evaluateFit(plus, data, fixed, options);
+    const low = evaluateFit(minus, data, fixed, options);
+    if (!high.modelFlux || !low.modelFlux) return null;
+    derivatives.push(high.modelFlux.map((value, index) =>
+      (value - low.modelFlux[index]) / (2 * fraction)
+    ));
+  }
+
+  let chiSquared = 0;
+  let totalWeight = 0;
+  for (let point = 0; point < data.fluxes.length; point += 1) {
+    const residual = data.fluxes[point] - fitted.modelFlux[point];
+    chiSquared += residual * residual * data.weights[point];
+    totalWeight += data.weights[point];
+    for (let row = 0; row < vector.length; row += 1) {
+      for (let column = 0; column < vector.length; column += 1) {
+        matrix[row][column] += derivatives[row][point] * derivatives[column][point] * data.weights[point];
+      }
+    }
+  }
+
+  const covariance = invertMatrix(matrix);
+  if (!covariance) return null;
+  const degreesOfFreedom = Math.max(1, data.fluxes.length - vector.length);
+  const reducedChiSquared = chiSquared / degreesOfFreedom;
+  const inflation = Math.sqrt(Math.max(1, reducedChiSquared));
+  const standardErrors = covariance.map((row, index) => {
+    const variance = row[index] * scales[index] * scales[index];
+    return Number.isFinite(variance) && variance > 0 ? Math.sqrt(variance) * inflation : null;
+  });
+  if (standardErrors.some((value) => value === null)) return null;
+  return {
+    standardErrors: {
+      epochDays: standardErrors[0],
+      radiusRatio: standardErrors[1],
+      impactParameter: standardErrors[2],
+      scaledSemiMajorAxis: standardErrors[3],
+      baselineOffset: standardErrors[4]
+    },
+    chiSquared,
+    reducedChiSquared,
+    inflationFactor: inflation,
+    degreesOfFreedom
+  };
+}
+
 function nelderMead(initial, steps, objective, options = {}) {
   const dimension = initial.length;
   const maximumIterations = Math.max(100, Math.min(2000, Math.floor(Number(options.maxIterations) || 500)));
@@ -232,6 +322,8 @@ export function fitTransitModel(inputPoints, analysis, options = {}) {
     limbDarkening
   };
   const data = { times, fluxes, weights };
+  fixed.durationDays = durationDays;
+  fixed.noise = robustNoise;
   const objective = (vector) => evaluateFit(vector, data, fixed, options).score;
   const optimized = nelderMead(initial, steps, objective, options);
   const evaluated = evaluateFit(optimized.vector, data, fixed, options);
@@ -244,6 +336,9 @@ export function fitTransitModel(inputPoints, analysis, options = {}) {
   const degreesOfFreedom = Math.max(1, fluxes.length - optimized.vector.length);
   const residualRms = Math.sqrt(
     fluxes.reduce((sum, value, index) => sum + (value - evaluated.modelFlux[index]) ** 2, 0) / fluxes.length
+  );
+  const conditionalUncertainty = estimateConditionalUncertainties(
+    optimized.vector, data, fixed, options, evaluated
   );
 
   return {
@@ -258,12 +353,21 @@ export function fitTransitModel(inputPoints, analysis, options = {}) {
     noTransitWeightedMeanSquare: simpleSquares / weights.reduce((sum, value) => sum + value, 0),
     residualRms,
     degreesOfFreedom,
+    conditionalUncertainties: conditionalUncertainty?.standardErrors ?? null,
+    uncertaintyDiagnostics: conditionalUncertainty ? {
+      method: "inverse weighted numerical Jacobian (local linear approximation)",
+      chiSquared: conditionalUncertainty.chiSquared,
+      reducedChiSquared: conditionalUncertainty.reducedChiSquared,
+      inflationFactor: conditionalUncertainty.inflationFactor,
+      degreesOfFreedom: conditionalUncertainty.degreesOfFreedom,
+      scope: "Conditional on fixed BLS period, fixed quadratic limb-darkening coefficients, circular orbit, selected transit windows and adopted per-point error/noise floor."
+    } : null,
     exposureDurationDays: fixed.exposureDurationDays,
     exposureSubsamples: fixed.exposureDurationDays > 0
       ? Math.max(1, Math.min(31, Math.floor(Number(options.exposureSubsamples) || 7)))
       : 1,
     limbDarkening,
-    uncertaintyStatus: "Not estimated; optimizer residuals are conditional on the fixed BLS period, adopted limb darkening, box-derived window and noise model.",
+    uncertaintyStatus: conditionalUncertainty ? "Conditional local-linear errors available; not full astrophysical uncertainties." : "Conditional errors unavailable because the local weighted Jacobian is singular or ill-conditioned.",
     points: selected.map((point, index) => ({
       time: point.time,
       observedFlux: point.normalized,
