@@ -55,6 +55,39 @@ function makeTestFits(includeImageExtension = false) {
   return buffer;
 }
 
+
+function makeScaledTimeFits() {
+  const primary = makeHeader([
+    ["SIMPLE", true], ["BITPIX", 8], ["NAXIS", 0], ["EXTEND", true], ["BJDREFI", 2457000]
+  ]);
+  const count = 12;
+  const rowLength = 16;
+  const extension = makeHeader([
+    ["XTENSION", "BINTABLE"], ["BITPIX", 8], ["NAXIS", 2], ["NAXIS1", rowLength],
+    ["NAXIS2", count], ["PCOUNT", 0], ["GCOUNT", 1], ["TFIELDS", 4], ["EXTNAME", "LIGHTCURVE"],
+    ["TIMEUNIT", "s"], ["TIMEZERO", 30],
+    ["TTYPE1", "TIME"], ["TFORM1", "1J"], ["TSCAL1", 2], ["TZERO1", 10], ["TNULL1", -999],
+    ["TTYPE2", "PDCSAP_FLUX"], ["TFORM2", "1J"], ["TSCAL2", 0.5], ["TZERO2", 100],
+    ["TTYPE3", "PDCSAP_FLUX_ERR"], ["TFORM3", "1E"], ["TSCAL3", 0.0005],
+    ["TTYPE4", "QUALITY"], ["TFORM4", "1J"]
+  ]);
+  const dataLength = Math.ceil(count * rowLength / 2880) * 2880;
+  const buffer = new ArrayBuffer(primary.length + extension.length + dataLength);
+  const bytes = new Uint8Array(buffer);
+  bytes.set(primary, 0);
+  bytes.set(extension, primary.length);
+  const view = new DataView(buffer);
+  const dataStart = primary.length + extension.length;
+  for (let row = 0; row < count; row += 1) {
+    const offset = dataStart + row * rowLength;
+    view.setInt32(offset, row === 2 ? -999 : row * 30, false);
+    view.setInt32(offset + 4, 2, false);
+    view.setFloat32(offset + 8, 2, false);
+    view.setInt32(offset + 12, 0, false);
+  }
+  return buffer;
+}
+
 test("reads Kepler/TESS-style binary-table FITS light curves and BJD reference", () => {
   const parsed = parseFitsLightCurve(makeTestFits(), { excludeFlagged: false, fileName: "test.fits" });
   assert.equal(parsed.points.length, 12);
@@ -82,4 +115,15 @@ test("skips a padded float IMAGE extension before the light-curve binary table",
   assert.equal(parsed.points.length, 12);
   assert.equal(parsed.points[0].time, 2457000);
   assert.equal(parsed.metadata.fluxColumn, "PDCSAP_FLUX");
+});
+
+test("applies FITS column scaling, integer nulls and TIMEZERO before converting time units", () => {
+  const parsed = parseFitsLightCurve(makeScaledTimeFits(), { excludeFlagged: false });
+  assert.equal(parsed.points.length, 11);
+  assert.equal(parsed.metadata.rejectedInvalidCount, 1);
+  assert.ok(Math.abs(parsed.points[0].time - (2457000 + 40 / 86400)) < 1e-10);
+  assert.ok(Math.abs(parsed.points[1].time - (2457000 + 100 / 86400)) < 1e-10);
+  assert.ok(Math.abs(parsed.points[2].time - (2457000 + 220 / 86400)) < 1e-10);
+  assert.equal(parsed.points[0].flux, 101);
+  assert.ok(Math.abs(parsed.points[0].error - 0.001) < 1e-9);
 });
