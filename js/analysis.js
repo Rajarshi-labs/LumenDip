@@ -37,8 +37,11 @@ function countObservedEvents(points, period, epoch, durationDays, noise, baselin
 }
 function makeWeights(points, noise, baseline) {
   return points.map((point) => {
-    const sigma = point.error && point.error > 0 ? point.error / Math.abs(baseline) : noise;
-    return 1 / Math.max(1e-12, Math.min(1, sigma * sigma));
+    const measuredSigma = point.error && point.error > 0 ? point.error / Math.abs(baseline) : 0;
+    // Do not let unrealistically small quoted errors overpower the scatter
+    // actually visible in the out-of-transit data.
+    const sigma = Math.max(measuredSigma, noise, 1e-12);
+    return 1 / (sigma * sigma);
   });
 }
 function evaluatePeriod(points, weights, period, origin, bins, durationsHours, noise) {
@@ -71,7 +74,7 @@ function evaluatePeriod(points, weights, period, origin, bins, durationsHours, n
   const maxDurationDays = period * 0.2;
   for (const hours of durationsHours) {
     const durationDays = hours / 24;
-    if (durationDays > maxDurationDays || durationDays < noise * 0.5) continue;
+    if (durationDays > maxDurationDays) continue;
     const width = Math.max(1, Math.min(Math.floor(bins * 0.2), Math.round(durationDays / period * bins)));
     for (let start = 0; start < bins; start += 1) {
       const end = start + width;
