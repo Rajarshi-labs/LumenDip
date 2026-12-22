@@ -225,3 +225,10 @@ test("rejects a FITS file whose binary-table data block is truncated", () => {
   const truncated = complete.slice(0, complete.byteLength - 2880);
   assert.throws(() => parseFitsLightCurve(truncated, { excludeFlagged: false }), /Truncated FITS file/);
 });
+
+test("FITS parser rejects a light-curve table above the configured row cap", () => {
+  assert.throws(
+    () => parseFitsLightCurve(makeTestFits(), { maxRows: 10 }),
+    /configured row limit of 10/
+  );
+});
