@@ -8,6 +8,8 @@ import { fitTransitModel } from "../js/transit-fit.js";
 
 const FIXTURE = new URL("./fixtures/kepler-10-q6.fits", import.meta.url);
 const EXPECTED_SHA256 = "24221fb7c7c43353de09eb3d0aabe1f58c80d8f8e64da5f7733b8e7a4bf94f3f";
+const KEPLER8_FIXTURE = new URL("./fixtures/kepler-8-q1.fits", import.meta.url);
+const KEPLER8_SHA256 = "5bc32df02be34ddacb6d95d5e2d0689623bae753f0d989639deeb4c1e5db61ed";
 
 function toArrayBuffer(buffer) {
   return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
@@ -50,4 +52,38 @@ test("physical limb-darkened transit fit improves the real Kepler-10 Q6 residual
     ));
     assert.match(fit.uncertaintyDiagnostics.scope, /fixed BLS period/);
   }
+});
+
+test("physical limb-darkened transit fit improves the real Kepler-8 Q1 residuals", () => {
+  const bytes = readFileSync(KEPLER8_FIXTURE);
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), KEPLER8_SHA256);
+  const parsed = parseFitsLightCurve(toArrayBuffer(bytes), { excludeFlagged: false });
+  const analysis = analyzeLightCurve(parsed.points, {
+    minPeriodDays: 3.3,
+    maxPeriodDays: 3.75,
+    excludeFlagged: true,
+    maxPeriodTrials: 3500,
+    oversample: 5,
+    bootstrapTrialsPerBlock: 0
+  });
+  const fit = fitTransitModel(analysis.points, analysis, {
+    exposureDurationDays: analysis.cadenceDays,
+    exposureSubsamples: 3,
+    maxFitPoints: 500,
+    maxIterations: 650,
+    limbDarkeningU1: 0.35,
+    limbDarkeningU2: 0.2
+  });
+
+  assert.equal(fit.periodHeldFixed, true);
+  assert.equal(fit.periodDays, analysis.periodDays);
+  assert.ok(fit.sampleCount >= 50);
+  assert.ok(fit.fittedParameters.radiusRatio > 0.01 && fit.fittedParameters.radiusRatio < 0.3);
+  assert.ok(fit.fittedParameters.impactParameter >= 0 &&
+    fit.fittedParameters.impactParameter < 1 + fit.fittedParameters.radiusRatio);
+  assert.ok(fit.fittedParameters.scaledSemiMajorAxis > 1 + fit.fittedParameters.radiusRatio);
+  assert.ok(fit.objectiveWeightedMeanSquare < fit.noTransitWeightedMeanSquare * 0.5,
+    "the physical model should explain the deep Kepler-8 transit better than a flat baseline");
+  assert.ok(fit.residualRms < 0.002);
+  assert.match(fit.uncertaintyStatus, /Conditional/);
 });
