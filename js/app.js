@@ -286,7 +286,6 @@ function renderArchiveReference(reference, gaia = null, gaiaError = null) {
   const content = $("archive-reference-content");
   content.replaceChildren();
   const hasReference = Boolean(reference?.rows?.length || reference?.aliases);
-  const hasGaia = Boolean(gaia?.rows?.length);
   if (!hasReference && !gaia && !gaiaError) {
     card.hidden = true;
     return;
@@ -381,7 +380,10 @@ function renderArchiveReference(reference, gaia = null, gaiaError = null) {
       const title = document.createElement("strong");
       const separation = row.separation_arcsec === null || row.separation_arcsec === undefined ||
         row.separation_arcsec === "" ? NaN : Number(row.separation_arcsec);
-      title.textContent = "Gaia DR3 " + row.source_id +
+      const sourceId = row.source_id === null || row.source_id === undefined || row.source_id === ""
+        ? "source ID unavailable"
+        : String(row.source_id);
+      title.textContent = "Gaia DR3 " + sourceId +
         (Number.isFinite(separation) ? " · " + number(separation, 2) + "″ from target" : "");
       const detail = document.createElement("small");
       const available = (value) => value !== null && value !== undefined &&
