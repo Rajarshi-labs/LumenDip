@@ -212,3 +212,9 @@ test("honors TUNIT on the TIME column and MJDREF integer/fractional offsets", ()
   assert.ok(Math.abs(parsed.points[0].time - 2457000) < 1e-10);
   assert.ok(Math.abs(parsed.points[1].time - 2457001) < 1e-10);
 });
+
+test("rejects a FITS file whose binary-table data block is truncated", () => {
+  const complete = makeTestFits();
+  const truncated = complete.slice(0, complete.byteLength - 2880);
+  assert.throws(() => parseFitsLightCurve(truncated, { excludeFlagged: false }), /Truncated FITS file/);
+});
