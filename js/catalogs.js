@@ -84,8 +84,12 @@ async function fetchJson(url, signal, options, label) {
  * target; no private credentials are required.
  */
 export async function lookupExoplanetSystemAliases(target, signal, options = {}) {
-  const name = String(target || "").trim();
-  if (name.length < 3 || name.length > 128 || /[\u0000-\u001f\u007f]/.test(name)) {
+  const rawName = String(target ?? "");
+  if (/[\u0000-\u001f\u007f]/.test(rawName)) {
+    throw new Error("Enter a target name between 3 and 128 printable characters without control characters.");
+  }
+  const name = rawName.trim();
+  if (name.length < 3 || name.length > 128) {
     throw new Error("Enter a target name between 3 and 128 printable characters.");
   }
 
