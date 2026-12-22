@@ -115,7 +115,7 @@ Text inputs need at least 10 distinct time/flux observations. Imports are limite
 
 The search is a simplified implementation of a weighted periodic box model inspired by the BLS method of Kovács, Zucker & Mazeh (2002). It bins normalized observations by phase for a finite grid of trial frequencies, evaluates box-shaped windows of selected durations using weighted in-transit/out-of-transit means, then refines the best coarse frequency locally.
 
-The browser implementation is not a drop-in replacement for Astropy's BoxLeastSquares implementation. Finite period grids, binning, gaps, cadence, stellar variability and detrending choices can shift the best period and depth. Very large inputs are downsampled uniformly to at most 12,000 observations for the period search; all accepted observations remain in the plot. The search grid is capped at 3,500 trial frequencies, and the UI flags when that cap is reached.
+The browser implementation is not a drop-in replacement for Astropy's BoxLeastSquares implementation. Finite period grids, binning, gaps, cadence, stellar variability and detrending choices can shift the best period and depth. Very large inputs are downsampled uniformly to at most 12,000 observations for the period search; all accepted observations remain in the plot. The search grid is capped at 3,500 trial frequencies, and the UI flags when that cap is reached. Candidate screening is withheld whenever the coarse search grid is capped; tighten the period interval or increase the trial budget before interpreting a signal as a screened candidate.
 
 ### Radius estimate
 
