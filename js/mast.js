@@ -3,6 +3,7 @@ import {
   MAX_IMPORT_BYTES,
   resolveRemoteRequestTimeout
 } from "./limits.js";
+import { lookupExoplanetSystemAliases } from "./catalogs.js";
 
 const MAST_INVOKE = "https://mast.stsci.edu/api/v0/invoke";
 const MAST_DOWNLOAD = "https://mast.stsci.edu/api/v0.1/Download/file";
@@ -109,7 +110,7 @@ export async function searchMastLightCurves(target, mission = "ALL", signal, opt
       service: "Mast.Caom.Filtered",
       format: "json",
       params: {
-        columns: "obsid,obs_collection,obs_id,target_name,t_min,t_max,dataproduct_type",
+        columns: "obsid,obs_collection,obs_id,target_name,t_min,t_max,s_ra,s_dec,dataproduct_type",
         filters: [
           { paramName: "obs_collection", values: collections },
           { paramName: "dataproduct_type", values: ["timeseries"] },
@@ -252,7 +253,46 @@ export async function searchExoplanetArchive(target, signal, options = {}) {
     query = "select " + columns + " from q1_q17_dr25_koi where kepid = " + kic[1] + " order by kepoi_name";
     label = "NASA Exoplanet Archive — Kepler Objects of Interest (DR25)";
   } else {
-    return { rows: [], label: "Enter a TIC ID, KIC ID or TOI number to cross-check this target." };
+    const aliases = await lookupExoplanetSystemAliases(clean, signal, options);
+    if (!aliases) {
+      return {
+        rows: [],
+        aliases: null,
+        label: "No matching named system was found in the NASA Exoplanet Archive."
+      };
+    }
+    const safeHostname = aliases.systemName.replace(/'/g, "''");
+    query = "select pl_name,hostname,discoverymethod,disc_year,pl_orbper,pl_trandur,pl_trandep,pl_rade,st_rad,st_teff " +
+      "from pscomppars where hostname = '" + safeHostname + "' order by pl_name";
+    label = "NASA Exoplanet Archive — Planetary Systems (PSCompPars)";
+    const namedUrl = EXOPLANET_TAP + "?query=" + encodeURIComponent(query) + "&format=json";
+    const namedRows = await withRequestTimeout(
+      signal,
+      options.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
+      "NASA Exoplanet Archive planetary-system request",
+      async (requestSignal) => {
+        const response = await fetch(namedUrl, {
+          mode: "cors",
+          credentials: "omit",
+          signal: requestSignal,
+          headers: { Accept: "application/json" }
+        });
+        if (!response.ok) {
+          throw new Error("NASA Exoplanet Archive planetary-system lookup failed with HTTP " + response.status + ".");
+        }
+        let payload;
+        try {
+          payload = await response.json();
+        } catch {
+          throw new Error("NASA Exoplanet Archive returned an invalid JSON response.");
+        }
+        if (!Array.isArray(payload)) {
+          throw new Error("NASA Exoplanet Archive returned an unexpected response; a JSON array was expected.");
+        }
+        return payload;
+      }
+    );
+    return { rows: namedRows, label, aliases };
   }
 
   const url = EXOPLANET_TAP + "?query=" + encodeURIComponent(query) + "&format=json";
@@ -275,5 +315,5 @@ export async function searchExoplanetArchive(target, signal, options = {}) {
       return payload;
     }
   );
-  return { rows, label };
+  return { rows, label, aliases: null };
 }
