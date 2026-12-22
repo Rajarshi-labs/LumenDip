@@ -107,7 +107,7 @@ export function parseFitsLightCurve(buffer, options = {}) {
       const time = columnByName(columns, ["TIME"]);
       const flux = columnByName(columns, ["PDCSAP_FLUX", "SAP_FLUX", "FLUX"]);
       const error = columnByName(columns, ["PDCSAP_FLUX_ERR", "SAP_FLUX_ERR", "FLUX_ERR"]);
-      const quality = columnByName(columns, ["QUALITY"]);
+      const quality = columnByName(columns, ["SAP_QUALITY", "QUALITY"]);
       if (time && flux) {
         chosen = { header, columns, time, flux, error, quality, rowLength: naxis1, rowCount: naxis2, offset: parsed.dataOffset };
         break;
