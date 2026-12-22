@@ -78,41 +78,53 @@ test("NASA alias lookup rejects invalid or control-character target names before
   assert.equal(requested, false);
 });
 
-test("Gaia DR3 query validates coordinates and parses TAP JSON metadata", async () => {
-  let requested;
+test("Gaia DR3 uses the public MAST cone service and sorts matches by angular separation", async () => {
+  let request;
   globalThis.fetch = async (url, init) => {
-    requested = new URL(url);
+    assert.equal(new URL(url).origin, "https://mast.stsci.edu");
+    assert.equal(new URL(url).pathname, "/api/v0/invoke");
+    assert.equal(init.method, "POST");
     assert.equal(init.credentials, "omit");
+    request = JSON.parse(new URLSearchParams(init.body).get("request"));
     return {
       ok: true,
       json: async () => ({
-        metadata: [
-          { name: "source_id" },
-          { name: "ra" },
-          { name: "dec" },
-          { name: "parallax" },
-          { name: "phot_g_mean_mag" },
-          { name: "teff_gspphot" },
-          { name: "radius_gspphot" },
-          { name: "separation_deg" }
-        ],
-        data: [[
-          "1234567890123456789", 294.1769, 50.2413, 8.2, 10.4, 5700, 0.98, 0.0002
-        ]]
+        status: "COMPLETE",
+        data: [
+          {
+            source_id: "1234567890123456789",
+            ra: 294.1769,
+            dec: 50.2415,
+            parallax: 8.2,
+            parallax_error: 0.2,
+            pmra: 4.5,
+            pmdec: -2.1,
+            phot_g_mean_mag: 10.4,
+            phot_variable_flag: "NOT_AVAILABLE"
+          },
+          {
+            source_id: "2234567890123456789",
+            ra: 294.1769,
+            dec: 50.2418,
+            parallax: 8.0,
+            phot_g_mean_mag: 11.1
+          }
+        ]
       })
     };
   };
 
   const result = await searchGaiaDR3(294.1769, 50.2413);
-  const query = requested.searchParams.get("QUERY");
-  assert.equal(requested.searchParams.get("FORMAT"), "json");
-  assert.match(query, /gaiadr3\.gaia_source/i);
-  assert.match(query, /gaiadr3\.astrophysical_parameters/i);
-  assert.match(query, /CIRCLE\('ICRS'/i);
-  assert.match(query, /TOP 5/i);
-  assert.equal(result.rows.length, 1);
+  assert.equal(request.service, "Mast.Catalogs.GaiaDR3.Cone");
+  assert.equal(request.params.ra, 294.1769);
+  assert.equal(request.params.dec, 50.2413);
+  assert.ok(Math.abs(request.params.radius - 5 / 3600) < 1e-12);
+  assert.equal(request.pagesize, 30);
+  assert.equal(result.rows.length, 2);
   assert.equal(result.rows[0].source_id, "1234567890123456789");
-  assert.ok(Math.abs(result.rows[0].separation_arcsec - 0.72) < 1e-9);
+  assert.ok(Math.abs(result.rows[0].separation_arcsec - 0.72) < 1e-5);
+  assert.ok(result.rows[0].separation_arcsec < result.rows[1].separation_arcsec);
+  assert.match(result.label, /Gaia Data Release 3/);
 });
 
 test("Gaia DR3 rejects invalid coordinates and unreasonable cone radii before network access", async () => {
@@ -124,12 +136,12 @@ test("Gaia DR3 rejects invalid coordinates and unreasonable cone radii before ne
   assert.equal(requested, false);
 });
 
-test("Gaia DR3 rejects malformed TAP row metadata instead of fabricating columns", async () => {
+test("Gaia DR3 rejects malformed MAST catalog rows", async () => {
   globalThis.fetch = async () => ({
     ok: true,
-    json: async () => ({ metadata: [{ name: "source_id" }, { name: "ra" }], data: [["only-one-value"]] })
+    json: async () => ({ status: "COMPLETE", data: [["not", "a", "catalog object"]] })
   });
-  await assert.rejects(searchGaiaDR3(10, 20), /does not match its column metadata/);
+  await assert.rejects(searchGaiaDR3(10, 20), /not a named catalog record/);
 });
 
 test("Gaia DR3 requests time out and respect caller cancellation", async () => {
