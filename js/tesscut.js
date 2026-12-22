@@ -30,7 +30,7 @@ function assertTrustedTessCutResponse(response) {
     throw new Error("MAST TESSCut returned an invalid final response URL.");
   }
   if (finalUrl.origin !== new URL(TESSCUT_BASE).origin) {
-    throw new Error("MAST TESSCut redirected the request outside the official mast.stsci.edu origin.");
+    throw new Error("MAST TESSCut redirected outside the official origin to " + finalUrl.origin + ".");
   }
 }
 
