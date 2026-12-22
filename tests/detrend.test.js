@@ -79,6 +79,30 @@ test("gap-aware detrending removes slow variability and preserves a masked trans
   assert.equal(result.detrending.method, "gap-aware running robust median with linear interpolation");
 });
 
+test("protected transit masks expand undersized trend windows to preserve out-of-transit baseline samples", () => {
+  const fixture = makeTrendingTransitCurve();
+  const flattened = detrendLightCurve(fixture.points, {
+    windowDays: 0.1,
+    periodDays: fixture.period,
+    epoch: fixture.epoch,
+    durationHours: fixture.durationHours,
+    maskPadding: 1.5
+  });
+  const minimumWindow = fixture.durationHours / 24 * 6;
+  assert.ok(Math.abs(flattened.metadata.windowDays - minimumWindow) < 1e-12);
+  const inTransit = [];
+  const outOfTransit = [];
+  for (const point of flattened.points) {
+    const phase = ((point.time - fixture.epoch) / fixture.period) % 1;
+    const wrapped = ((phase + 0.5) % 1 + 1) % 1 - 0.5;
+    if (Math.abs(wrapped) <= fixture.durationHours / 24 / fixture.period / 2) inTransit.push(point.flux);
+    else outOfTransit.push(point.flux);
+  }
+  const recoveredDepth = 1 - median(inTransit) / median(outOfTransit);
+  assert.ok(Math.abs(recoveredDepth - fixture.depth) < 0.0015,
+    `the transit should remain preserved under the minimum protected trend window; got ${recoveredDepth}`);
+});
+
 test("detrending separates observing segments and never interpolates a trend across a long gap", () => {
   const points = [];
   for (let index = 0; index < 600; index += 1) {
