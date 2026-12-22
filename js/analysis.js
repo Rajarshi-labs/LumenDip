@@ -392,9 +392,11 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   const falseAlarm = hasRepeatedTransit
     ? estimateBlockBootstrapFalseAlarm(searchPoints, robustNoise, highMedian, options)
     : null;
+  // Do not promote a signal when the red-noise diagnostic was skipped or
+  // could not be estimated. Missing significance evidence is not a pass.
   const candidate = hasRepeatedTransit && snr >= 7.1 &&
     binaryDiagnostics.flags.length === 0 &&
-    (!falseAlarm || falseAlarm.probability <= 0.05);
+    Boolean(falseAlarm) && falseAlarm.probability <= 0.05;
   const stellarRadiusSolar = Math.max(0.05, Number(options.stellarRadiusSolar) || 1);
   const radiusEarth = depth > 0 ? Math.sqrt(depth) * 109.1 * stellarRadiusSolar : null;
   const gaps = [];
