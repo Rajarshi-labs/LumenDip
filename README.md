@@ -48,9 +48,9 @@ The workspace provides separate **LOAD REAL KEPLER-10 DATA** and **LOAD REAL KEP
 
 Both source URLs, source hashes, preprocessing notes and product attributions are recorded in [tests/fixtures/README.md](tests/fixtures/README.md). The Kepler-10 regression retains 3,805 quality-zero samples and recovered 0.8375538 days (about 5.4 seconds from the archive reference) on the documented build. The Kepler-8 regression independently verifies the 3.522498429-day signal on a different host star and observing quarter.
 
-The regression suite also injects a 500-ppm box transit into the real Kepler-10 Q6 photometric noise and requires recovery of its preselected 2.37-day period. It creates an alternating-depth primary/secondary eclipse impostor on the same real observations and requires the odd/even screen to block the planet-candidate label. A time-scrambled real-data control must not recover the original coherent Kepler-8 period.
+The regression suite also injects a 500-ppm box transit into the real Kepler-10 Q6 photometric noise and requires recovery of its preselected 2.37-day period. A separate 16-case real-noise injection matrix spans two Kepler targets, 2.1- and 4.5-day periods, 1,000- and 2,500-ppm depths, and 1.5- and 3-hour durations. It reports the observed recovery fraction and a 95% Wilson binomial interval. The suite also creates an alternating-depth primary/secondary eclipse impostor on real observations and requires the odd/even screen to block the planet-candidate label. A time-scrambled real-data control must not recover the original coherent Kepler-8 period.
 
-**Important benchmark limitation:** the period ranges are deliberately informed by the published periods. These are target-specific regression and injection-recovery tests, not blind planet discovery, survey-completeness measurements, or independent confirmations. The injected binary is a controlled signal, not a substitute for a real catalogued eclipsing-binary dataset. The 2.37-day injection demonstrates recovery in one host's Q1 noise and cadence only; it does not establish a general detection-efficiency curve.
+**Important benchmark limitation:** the period ranges are deliberately informed by the injected periods and are not blind searches across the full orbital-period domain. The 16-case matrix samples only two real target light curves and a small depth/duration grid; its confidence interval describes that finite regression sample, not a mission-wide detection-completeness rate. These are target-specific regression and injection-recovery tests, not blind planet discovery, survey-completeness measurements, or independent confirmations. The injected binary is a controlled signal, not a substitute for a real catalogued eclipsing-binary dataset.
 
 ## Quick start
 
@@ -88,7 +88,7 @@ npm test runs JavaScript syntax checks and Node regression tests covering:
 - Physical transit fitting, synthetic-parameter recovery, optimizer convergence and conditional covariance diagnostics.
 - Real Kepler-10 Q6 and Kepler-8 Q1 FITS checksums, quality filtering, period recovery and physical transit fitting.
 - FITS scalar science fields with auxiliary vector/text columns, TSCAL/TZERO/TNULL, TIMEZERO, BJD/JD/MJD references, column-specific time units, TDB provenance and truncated-HDU rejection.
-- Real-noise injection recovery, eclipsing-binary odd/even and secondary-eclipse controls, time-scrambled negative controls and candidate-screening safeguards.
+- Real-noise injection recovery across a 16-case period/depth/duration matrix with a Wilson interval, eclipsing-binary odd/even and secondary-eclipse controls, time-scrambled negative controls and candidate-screening safeguards.
 - Worker lifecycle, superseded-request cancellation, local fallback cancellation and MAST request-race handling.
 - MAST and NASA Exoplanet Archive request contracts, plus main-page asset wiring.
 
