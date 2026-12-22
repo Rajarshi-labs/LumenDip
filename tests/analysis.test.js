@@ -80,3 +80,62 @@ test("the checked-in sample dataset parses and recovers its injected period", ()
   assert.ok(Math.abs(result.periodDays - 3.4) < 0.1);
   assert.ok(result.eventCount >= 2);
 });
+
+
+test("uses quality flags to exclude bad observations only when enabled", () => {
+  const points = Array.from({ length: 20 }, (_, index) => ({
+    time: index * 0.1,
+    flux: 1 + (index % 4) * 0.0001,
+    quality: index === 5 || index === 10 ? 1 : 0
+  }));
+  const filtered = analyzeLightCurve(points, { excludeFlagged: true, minPeriodDays: 0.5, maxPeriodDays: 1.5 });
+  const all = analyzeLightCurve(points, { excludeFlagged: false, minPeriodDays: 0.5, maxPeriodDays: 1.5 });
+  assert.equal(filtered.pointCount, 18);
+  assert.equal(filtered.rejectedQualityCount, 2);
+  assert.equal(all.pointCount, 20);
+  assert.equal(all.rejectedQualityCount, 0);
+});
+
+test("weighted BLS returns a physically positive depth uncertainty and duration", () => {
+  const period = 2.75, epoch = 1.375, depth = 0.012, durationHours = 2.5;
+  const points = [];
+  let seed = 123;
+  for (let index = 0; index <= 1600; index += 1) {
+    const time = index * 0.01;
+    const phaseDistance = Math.abs((((time - epoch) / period + 0.5) % 1 + 1) % 1 - 0.5);
+    const inTransit = phaseDistance < (durationHours / 24 / period) / 2;
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const noise = ((seed / 4294967295) - 0.5) * 0.0004;
+    points.push({ time, flux: 1 - (inTransit ? depth : 0) + noise, error: 0.0002 });
+  }
+  const result = analyzeLightCurve(points, { minPeriodDays: 2.2, maxPeriodDays: 3.3, stellarRadiusSolar: 0.9 });
+  assert.ok(result.periodDays);
+  assert.ok(Math.abs(result.periodDays - period) < 0.03);
+  assert.ok(result.depthUncertainty > 0);
+  assert.ok(result.durationHours > 0);
+  assert.ok(result.bestPeriodScore > 7.1);
+});
+
+
+test("permutation false-alarm diagnostic is reproducible and reports its finite resolution", () => {
+  const period = 3.4, epoch = 1.7, depth = 0.035, duration = 0.14;
+  const points = [];
+  let seed = 17;
+  for (let i = 0; i <= 900; i += 1) {
+    const time = i * 0.02;
+    const phaseDistance = Math.abs((((time - epoch) / period + 0.5) % 1 + 1) % 1 - 0.5);
+    const inTransit = phaseDistance < duration / period / 2;
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const noise = ((seed / 4294967295) - 0.5) * 0.001;
+    points.push({ time, flux: 1 - (inTransit ? depth : 0) + noise, error: 0.0005 });
+  }
+  const options = { minPeriodDays: 2.5, maxPeriodDays: 4.2, falseAlarmTrials: 8, falseAlarmSeed: 77 };
+  const first = analyzeLightCurve(points, options);
+  const second = analyzeLightCurve(points, options);
+  assert.ok(first.falseAlarmProbability >= 1 / 9);
+  assert.ok(first.falseAlarmProbability <= 1);
+  assert.equal(first.falseAlarmTrials, 8);
+  assert.equal(first.falseAlarmResolution, 1 / 9);
+  assert.equal(first.falseAlarmProbability, second.falseAlarmProbability);
+  assert.equal(first.falseAlarmExceedances, second.falseAlarmExceedances);
+});
