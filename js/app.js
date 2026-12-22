@@ -29,10 +29,9 @@ function getWorker() {
     return null;
   }
 }
-function runAnalysis(points, options) {
+function runAnalysis(points, options, id) {
   const worker = getWorker();
   if (!worker) return Promise.resolve(analyzeLightCurve(points, options));
-  const id = ++state.analysisId;
   return new Promise((resolve, reject) => {
     const onMessage = (event) => {
       if (event.data?.id !== id) return;
@@ -99,7 +98,7 @@ async function analyze(points, fileName, metadata = null) {
       excludeFlagged: $("exclude-flagged").checked,
       maxPeriodTrials: 3500,
       oversample: 5
-    });
+    }, analysisId);
     if (analysisId !== state.analysisId) return;
     state.analysis = result;
     state.mode = "normalized";
