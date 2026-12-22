@@ -1,5 +1,3 @@
-import { prepareLightCurve } from "./data-preparation.js";
-
 // CSV/TSV/TXT/DAT photometry parser with NASA-style metadata columns.
 export function parseLightCurve(input, options = {}) {
   if (typeof input !== "string" || !input.trim()) throw new Error("The selected file is empty.");
@@ -46,5 +44,7 @@ export function parseLightCurve(input, options = {}) {
     points.push({ time, flux, error, quality });
   }
 
-  return prepareLightCurve(points, { excludeFlagged: false }).points;
+  if (points.length < 10) throw new Error("Could not find at least 10 valid numeric time/flux rows. Check the column names and file format.");
+  points.sort((a, b) => a.time - b.time);
+  return points;
 }
