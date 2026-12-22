@@ -79,7 +79,13 @@ test("transit fitter recovers injected radius, impact and epoch on synthetic lim
     `scaled semi-major axis recovery ${result.fittedParameters.scaledSemiMajorAxis}`);
   assert.ok(result.objectiveWeightedMeanSquare < result.noTransitWeightedMeanSquare * 0.25);
   assert.ok(result.residualRms < 0.001);
-  assert.equal(result.uncertaintyStatus.startsWith("Not estimated"), true);
+  assert.ok(result.conditionalUncertainties,
+    "the well-sampled synthetic fit should have an invertible local weighted Jacobian");
+  assert.ok(Object.values(result.conditionalUncertainties).every((value) =>
+    Number.isFinite(value) && value > 0
+  ));
+  assert.match(result.uncertaintyStatus, /Conditional local-linear errors available/);
+  assert.match(result.uncertaintyDiagnostics.scope, /fixed BLS period/);
 });
 
 test("transit fitter rejects incomplete transit windows", () => {
