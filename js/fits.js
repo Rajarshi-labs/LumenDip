@@ -33,16 +33,37 @@ function readHeader(view, start) {
   if (!ended) throw new Error("Invalid FITS file: header END card was not found.");
   return { header: cards, dataOffset: start + Math.ceil((offset - start) / BLOCK_SIZE) * BLOCK_SIZE };
 }
-function scalarFormat(format) {
-  const match = String(format || "").trim().match(/^(\d*)([A-Z])$/);
+function columnFormat(format) {
+  const normalized = String(format || "").trim();
+  const match = normalized.match(/^(\d*)([A-Z])([A-Z])?(?:\(\d+\))?$/);
   if (!match) throw new Error("Unsupported FITS column format: " + format);
   const repeat = Number(match[1] || 1);
   const code = match[2];
-  const widths = { L: 1, B: 1, I: 2, J: 4, K: 8, A: 1, E: 4, D: 8, C: 8, M: 16 };
-  if (!(code in widths) || repeat !== 1 || code === "A" || code === "C" || code === "M") {
-    throw new Error("Unsupported non-scalar FITS column format: " + format);
+  const descriptorType = match[3] || null;
+  if (!Number.isSafeInteger(repeat) || repeat < 1) {
+    throw new Error("Invalid FITS column repeat count: " + format);
   }
-  return { code, bytes: widths[code] };
+  const widths = { L: 1, B: 1, I: 2, J: 4, K: 8, A: 1, E: 4, D: 8, C: 8, M: 16 };
+  let bytes;
+  if (code === "X") {
+    if (descriptorType) throw new Error("Invalid FITS bit-array column format: " + format);
+    bytes = Math.ceil(repeat / 8);
+  } else if (code === "P" || code === "Q") {
+    if (!descriptorType || !(descriptorType in widths) || descriptorType === "A" ||
+        descriptorType === "C" || descriptorType === "M") {
+      throw new Error("Invalid FITS variable-length array descriptor: " + format);
+    }
+    bytes = repeat * (code === "P" ? 8 : 16);
+  } else {
+    if (descriptorType || !(code in widths)) throw new Error("Unsupported FITS column format: " + format);
+    bytes = repeat * widths[code];
+  }
+  return {
+    code,
+    repeat,
+    bytes,
+    scalarSupported: repeat === 1 && ["L", "B", "I", "J", "K", "E", "D"].includes(code)
+  };
 }
 function readScalar(view, offset, code) {
   switch (code) {
@@ -56,11 +77,11 @@ function readScalar(view, offset, code) {
     default: throw new Error("Unsupported FITS scalar type: " + code);
   }
 }
-function finiteColumn(header, prefix, count) {
+function finiteColumn(header, count) {
   const columns = [];
   let byteOffset = 0;
   for (let index = 1; index <= count; index += 1) {
-    const format = scalarFormat(header["TFORM" + index]);
+    const format = columnFormat(header["TFORM" + index]);
     const name = String(header["TTYPE" + index] || "").trim().toUpperCase();
     const scale = header["TSCAL" + index] === undefined ? 1 : Number(header["TSCAL" + index]);
     const zero = header["TZERO" + index] === undefined ? 0 : Number(header["TZERO" + index]);
@@ -71,7 +92,7 @@ function finiteColumn(header, prefix, count) {
     columns.push({ name, index, offset: byteOffset, scale, zero, nullValue, ...format });
     byteOffset += format.bytes;
   }
-  return columns;
+  return { columns, rowBytes: byteOffset };
 }
 function columnByName(columns, names) {
   for (const name of names) {
@@ -81,6 +102,9 @@ function columnByName(columns, names) {
   return null;
 }
 function readColumnValue(view, offset, column) {
+  if (!column.scalarSupported) {
+    throw new Error("FITS column " + column.name + " must use a supported scalar numeric format.");
+  }
   const raw = readScalar(view, offset, column.code);
   if (column.nullValue !== null && raw === column.nullValue) return null;
   if (typeof raw !== "number") return raw;
@@ -115,12 +139,20 @@ export function parseFitsLightCurve(buffer, options = {}) {
       ? naxis1 * naxis2 + pcount
       : Math.abs(Number(header.BITPIX || 8)) / 8 * imagePixels + pcount;
     if (extension === "BINTABLE" && naxis1 > 0 && naxis2 > 0 && fields > 0) {
-      const columns = finiteColumn(header, "TTYPE", fields);
+      const layout = finiteColumn(header, fields);
+      if (layout.rowBytes !== naxis1) {
+        throw new Error("FITS BINTABLE row width does not match the sum of its TFORM column widths.");
+      }
+      const columns = layout.columns;
       const time = columnByName(columns, ["TIME"]);
       const flux = columnByName(columns, ["PDCSAP_FLUX", "SAP_FLUX", "FLUX"]);
       const error = columnByName(columns, ["PDCSAP_FLUX_ERR", "SAP_FLUX_ERR", "FLUX_ERR"]);
       const quality = columnByName(columns, ["SAP_QUALITY", "QUALITY"]);
       if (time && flux) {
+        const selected = [time, flux, error, quality].filter(Boolean);
+        if (selected.some((column) => !column.scalarSupported)) {
+          throw new Error("TIME, flux, uncertainty and quality columns must use supported scalar FITS types.");
+        }
         chosen = { header, columns, time, flux, error, quality, rowLength: naxis1, rowCount: naxis2, offset: parsed.dataOffset };
         break;
       }
