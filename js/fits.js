@@ -84,7 +84,7 @@ export function parseFitsLightCurve(buffer, options = {}) {
   const primaryHeader = primary.header;
   let dataOffset = primary.dataOffset;
   const primaryBytes = Number(primaryHeader.NAXIS || 0) === 0 ? 0 :
-    Number(primaryHeader.BITPIX || 8) / 8 * Object.keys(primaryHeader).filter((key) => /^NAXIS\d+$/.test(key)).reduce((size, key) => size * Number(primaryHeader[key]), 1);
+    Math.abs(Number(primaryHeader.BITPIX || 8)) / 8 * Object.keys(primaryHeader).filter((key) => /^NAXIS\d+$/.test(key)).reduce((size, key) => size * Number(primaryHeader[key]), 1);
   cursor = dataOffset + Math.ceil(primaryBytes / BLOCK_SIZE) * BLOCK_SIZE;
 
   let chosen = null;
@@ -96,7 +96,12 @@ export function parseFitsLightCurve(buffer, options = {}) {
     const naxis2 = Number(header.NAXIS2 || 0);
     const pcount = Number(header.PCOUNT || 0);
     const fields = Number(header.TFIELDS || 0);
-    const byteLength = naxis1 * naxis2 + pcount;
+    const imagePixels = Object.keys(header)
+      .filter((key) => /^NAXIS\d+$/.test(key))
+      .reduce((size, key) => size * Number(header[key]), 1);
+    const byteLength = extension === "BINTABLE"
+      ? naxis1 * naxis2 + pcount
+      : Math.abs(Number(header.BITPIX || 8)) / 8 * imagePixels + pcount;
     if (extension === "BINTABLE" && naxis1 > 0 && naxis2 > 0 && fields > 0) {
       const columns = finiteColumn(header, "TTYPE", fields);
       const time = columnByName(columns, ["TIME"]);
