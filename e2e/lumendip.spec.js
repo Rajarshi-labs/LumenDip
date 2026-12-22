@@ -50,7 +50,8 @@ test("demo dataset runs in the worker and populates period analysis", async ({ p
   await expect(page.locator("#point-count")).toHaveText("1,251");
   await expect(page.locator("#period")).not.toHaveText("Not constrained");
   await expect(page.locator("#result-detail")).toContainText(/moving-block residual bootstrap exceedance rate/i, { timeout: 45_000 });
-  await expect(page.locator("#result-detail")).toContainText(new RegExp("6-cadence: [0-9]+/24"));
+  await expect(page.locator("#result-detail")).toContainText(/6-sample block/);
+  await expect(page.locator("#result-detail")).toContainText(/stride 1/);
   await expect(page.locator("#phase-curve")).toBeVisible();
 });
 
