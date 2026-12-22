@@ -71,10 +71,10 @@ test("circular-orbit light curve produces a symmetric transit around the epoch",
 test("finite exposure integration softens a point-sampled ingress", () => {
   const contactOffset = uniformParameters.periodDays /
     (2 * Math.PI) * Math.asin((1 + uniformParameters.radiusRatio) / uniformParameters.scaledSemiMajorAxis);
-  const time = uniformParameters.epoch + contactOffset - 0.005;
+  const time = uniformParameters.epoch - contactOffset + 0.001;
   const instantaneous = transitFluxAtTime(time, uniformParameters);
   const integrated = transitLightCurve([time], uniformParameters, {
-    exposureDurationDays: 0.03,
+    exposureDurationDays: 0.02,
     exposureSubsamples: 9
   })[0];
   assert.ok(integrated > instantaneous,
