@@ -127,7 +127,8 @@ function makeFits({
 test("TESSCut dense availability mask is not mistaken for a stellar source aperture", () => {
   const result = parseTessCutLightCurve(toArrayBuffer(makeFits()), {
     targetCoordinates: { ra: 120, dec: -20 },
-    apertureRadiusPixels: 0.6
+    apertureRadiusPixels: 0.6,
+    excludeFlagged: false
   });
   assert.equal(result.points.length, 13);
   assert.ok(Math.abs(result.points[0].flux - 90) < 1e-5);
@@ -154,7 +155,8 @@ test("TESSCut explicit sparse APERTURE mask remains supported", () => {
     apertureValues: [1,0,0,0,1,0,0,0,1]
   })), {
     apertureMode: "mask",
-    backgroundMode: "none"
+    backgroundMode: "none",
+    excludeFlagged: false
   });
   assert.equal(result.points.length, 13);
   assert.ok(Math.abs(result.points[0].flux - 120) < 1e-5);
@@ -206,7 +208,8 @@ test("TESSCut can use per-pixel FLUX_BKG and FLUX_BKG_ERR when explicitly reques
   const result = parseTessCutLightCurve(toArrayBuffer(makeFits()), {
     targetCoordinates: { ra: 120, dec: -20 },
     apertureRadiusPixels: 0.6,
-    backgroundMode: "pipeline"
+    backgroundMode: "pipeline",
+    excludeFlagged: false
   });
   assert.ok(Math.abs(result.points[0].flux - 98) < 1e-5);
   assert.ok(Math.abs(result.points[0].error - Math.sqrt(4 + 0.25)) < 1e-5);
@@ -269,19 +272,17 @@ test("TESSCut rejects cutouts too small to estimate the requested local backgrou
 
 test("TESSCut parser rejects a mismatch between FLUX vector and aperture dimensions", () => {
   const complete = makeFits();
-  const text = Buffer.from(complete).toString("ascii");
-  assert.match(text, /TFORM2\s+=\s+'25E'/);
   const altered = Buffer.from(complete);
   const oldCard = card("NAXIS1", 25);
-  const newCard = card("NAXIS1", 24);
-  const tableOffset = altered.indexOf(oldCard);
-  assert.notEqual(tableOffset, -1);
-  altered.write(newCard, tableOffset, "ascii");
+  const newCard = card("NAXIS1", 4);
+  const apertureHeaderOffset = altered.lastIndexOf(oldCard);
+  assert.notEqual(apertureHeaderOffset, -1, "APERTURE image width card must be present");
+  altered.write(newCard, apertureHeaderOffset, "ascii");
   assert.throws(
     () => parseTessCutLightCurve(toArrayBuffer(altered), {
       targetCoordinates: { ra: 120, dec: -20 }
     }),
-    /row width does not match|FLUX vector length does not match/
+    /FLUX vector length does not match/
   );
 });
 
