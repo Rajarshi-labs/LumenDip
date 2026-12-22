@@ -5,8 +5,8 @@ export function parseLightCurve(input, options = {}) {
   const rows = lines.map((line) => line.trim()).filter((line) => line && !line.startsWith("#") && !line.startsWith("//"));
   if (rows.length < 10) throw new Error("At least 10 usable time/flux rows are required.");
 
-  const delimiter = rows[0].includes(",") ? "," : rows[0].includes("\t") ? "\t" : rows[0].includes(";") ? ";" : /\s+/;
-  const split = (line) => delimiter === /\s+/ ? line.trim().split(/\s+/) : line.split(delimiter).map((v) => v.trim().replace(/^["']|["']$/g, ""));
+  const delimiter = rows[0].includes(",") ? "," : rows[0].includes("\t") ? "\t" : rows[0].includes(";") ? ";" : "whitespace";
+  const split = (line) => delimiter === "whitespace" ? line.trim().split(/\s+/) : line.split(delimiter).map((v) => v.trim().replace(/^["']|["']$/g, ""));
   const first = split(rows[0]);
   const numeric = (v) => v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v));
   let timeIndex = Number.isInteger(options.timeColumn) ? options.timeColumn : 0;
