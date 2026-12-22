@@ -221,7 +221,7 @@ export async function searchGaiaDR3(raDegrees, decDegrees, signal, options = {})
       // Gaia source_id is a 64-bit identifier. Preserve unquoted integer
       // tokens as strings before JSON.parse so JavaScript cannot round them.
       const losslessBody = body.replace(
-        /("source_id"\\s*:\\s*)(\\d{16,})(?=\\s*[,}])/g,
+        /("source_id"\s*:\s*)(\d{16,})(?=\s*[,}])/g,
         '$1"$2"'
       );
       try {
