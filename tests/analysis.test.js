@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { parseLightCurve } from "../js/parser.js";
 import { analyzeLightCurve } from "../js/analysis.js";
 
@@ -67,4 +68,15 @@ test("does not label a noisy flat series as a transit candidate", () => {
   const result = analyzeLightCurve(points, { minPeriodDays: 0.5, maxPeriodDays: 4 });
   assert.equal(result.candidate, false);
   assert.equal(result.hasRepeatedTransit, false);
+});
+
+
+test("the checked-in sample dataset parses and recovers its injected period", () => {
+  const sample = readFileSync(new URL("../sample_lightcurve.txt", import.meta.url), "utf8");
+  const points = parseLightCurve(sample);
+  assert.equal(points.length, 1251);
+  const result = analyzeLightCurve(points, { minPeriodDays: 1, maxPeriodDays: 8, stellarRadiusSolar: 1 });
+  assert.ok(result.periodDays);
+  assert.ok(Math.abs(result.periodDays - 3.4) < 0.1);
+  assert.ok(result.eventCount >= 2);
 });
