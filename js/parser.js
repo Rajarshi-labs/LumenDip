@@ -35,12 +35,17 @@ export function parseLightCurve(input, options = {}) {
   const points = [];
   for (let row = start; row < rows.length; row += 1) {
     const cells = split(rows[row]);
-    const time = Number(cells[timeIndex]);
-    const flux = Number(cells[fluxIndex]);
+    const rawTime = cells[timeIndex]?.trim();
+    const rawFlux = cells[fluxIndex]?.trim();
+    if (!rawTime || !rawFlux) continue;
+    const time = Number(rawTime);
+    const flux = Number(rawFlux);
     if (!Number.isFinite(time) || !Number.isFinite(flux) || flux === 0) continue;
-    let error = errorIndex >= 0 ? Number(cells[errorIndex]) : null;
+    const rawError = errorIndex >= 0 ? cells[errorIndex]?.trim() : "";
+    let error = rawError ? Number(rawError) : null;
     if (!Number.isFinite(error) || error <= 0) error = null;
-    const quality = qualityIndex >= 0 && Number.isFinite(Number(cells[qualityIndex])) ? Number(cells[qualityIndex]) : null;
+    const rawQuality = qualityIndex >= 0 ? cells[qualityIndex]?.trim() : "";
+    const quality = rawQuality && Number.isFinite(Number(rawQuality)) ? Number(rawQuality) : null;
     points.push({ time, flux, error, quality });
   }
 
