@@ -8,7 +8,7 @@ function validUncertainty(value) {
 }
 
 function numericQuality(value) {
-  if (value === null || value === undefined || value === "") return null;
+  if (value === null || value === undefined || (typeof value === "string" && !value.trim())) return null;
   const quality = Number(value);
   return Number.isFinite(quality) ? quality : null;
 }
@@ -56,8 +56,15 @@ export function prepareLightCurve(inputPoints, options = {}) {
   let rejectedQualityCount = 0;
 
   for (const candidate of inputPoints) {
-    if (!candidate || !Number.isFinite(Number(candidate.time)) ||
-        !Number.isFinite(Number(candidate.flux)) || Number(candidate.flux) === 0) {
+    const rawTime = candidate?.time;
+    const rawFlux = candidate?.flux;
+    const blankTime = rawTime === null || rawTime === undefined ||
+      (typeof rawTime === "string" && !rawTime.trim());
+    const blankFlux = rawFlux === null || rawFlux === undefined ||
+      (typeof rawFlux === "string" && !rawFlux.trim());
+    const time = blankTime ? NaN : Number(rawTime);
+    const flux = blankFlux ? NaN : Number(rawFlux);
+    if (!candidate || !Number.isFinite(time) || !Number.isFinite(flux) || flux === 0) {
       rejectedInvalidCount += 1;
       continue;
     }
@@ -68,8 +75,8 @@ export function prepareLightCurve(inputPoints, options = {}) {
     }
     valid.push({
       ...candidate,
-      time: Number(candidate.time),
-      flux: Number(candidate.flux),
+      time,
+      flux,
       error: validUncertainty(candidate.error),
       quality
     });
@@ -89,9 +96,14 @@ export function prepareLightCurve(inputPoints, options = {}) {
     let flux;
     let error = null;
     if (allHaveErrors) {
-      const totalWeight = group.reduce((sum, point) => sum + 1 / (point.error * point.error), 0);
-      flux = group.reduce((sum, point) => sum + point.flux / (point.error * point.error), 0) / totalWeight;
-      error = Math.sqrt(1 / totalWeight);
+      // Scale inverse-variance weights by the smallest quoted uncertainty.
+      // The ratios are <= 1, avoiding overflow from 1/error² for tiny finite
+      // error bars while preserving the exact weighted-mean result.
+      const minimumError = Math.min(...group.map((point) => point.error));
+      const weights = group.map((point) => (minimumError / point.error) ** 2);
+      const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+      flux = group.reduce((sum, point, index) => sum + point.flux * weights[index], 0) / totalWeight;
+      error = minimumError / Math.sqrt(totalWeight);
     } else {
       flux = group.reduce((sum, point) => sum + point.flux, 0) / group.length;
     }
