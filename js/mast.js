@@ -152,6 +152,49 @@ export async function getMastLightCurveProducts(observation, signal, options = {
     return ap - bp;
   });
 }
+// Consume a response incrementally so an absent or incorrect Content-Length
+// cannot make an oversized archive file fill memory before the size check.
+export async function readBoundedResponseBody(response, maxBytes = MAX_IMPORT_BYTES) {
+  const requestedLimit = Number(maxBytes);
+  if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 1) {
+    throw new Error("A positive integer response-size limit is required.");
+  }
+  const limit = Math.min(requestedLimit, MAX_IMPORT_BYTES);
+  const reader = response?.body?.getReader?.();
+  if (!reader) {
+    throw new Error("Streaming response access is unavailable; the MAST download was not read.");
+  }
+
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!(value instanceof Uint8Array)) {
+        throw new Error("MAST returned an invalid binary response stream.");
+      }
+      if (value.byteLength > limit - totalBytes) {
+        try { await reader.cancel(); } catch { /* Preserve the size-limit error. */ }
+        throw new Error("The downloaded FITS file exceeds the 100 MB import limit.");
+      }
+      chunks.push(value);
+      totalBytes += value.byteLength;
+    }
+  } catch (error) {
+    try { await reader.cancel(); } catch { /* Preserve the original stream error. */ }
+    throw error;
+  }
+
+  const result = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result.buffer;
+}
+
 export async function downloadMastProduct(product, signal, options = {}) {
   const uri = product?.dataURI || product?.dataUri;
   if (typeof uri !== "string" || !/^mast:[^\s]+$/i.test(uri)) {
@@ -171,11 +214,14 @@ export async function downloadMastProduct(product, signal, options = {}) {
         signal: requestSignal
       });
       if (!response.ok) throw new Error("MAST FITS download failed with HTTP " + response.status + ".");
-      const contentLength = Number(response.headers?.get?.("content-length"));
+      const rawContentLength = response.headers?.get?.("content-length");
+      const contentLength = rawContentLength === null || rawContentLength === undefined || rawContentLength === ""
+        ? NaN
+        : Number(rawContentLength);
       if (Number.isFinite(contentLength) && contentLength > MAX_IMPORT_BYTES) {
         throw new Error("The downloaded FITS file exceeds the 100 MB import limit.");
       }
-      const buffer = await response.arrayBuffer();
+      const buffer = await readBoundedResponseBody(response);
       if (buffer.byteLength < 2880) {
         throw new Error("The downloaded FITS file is too small to contain a valid FITS header.");
       }

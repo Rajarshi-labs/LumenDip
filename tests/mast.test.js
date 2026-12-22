@@ -4,6 +4,7 @@ import {
   searchMastLightCurves,
   getMastLightCurveProducts,
   downloadMastProduct,
+  readBoundedResponseBody,
   searchExoplanetArchive
 } from "../js/mast.js";
 
@@ -58,14 +59,24 @@ test("MAST product lookup selects FITS light-curve files", async () => {
   assert.equal(products[0].dataURI, "mast:LC");
 });
 
-test("MAST download rejects HTTP errors and returns FITS bytes", async () => {
-  const bytes = new ArrayBuffer(2880);
+test("MAST download rejects HTTP errors and returns streamed FITS bytes", async () => {
+  const expected = Uint8Array.from({ length: 2880 }, (_, index) => index % 256);
   mockFetch(async (_url, init) => {
     assert.equal(new URLSearchParams(init.body).get("uri"), "mast:test");
-    return { ok: true, arrayBuffer: async () => bytes };
+    return {
+      ok: true,
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(expected.slice(0, 1024));
+          controller.enqueue(expected.slice(1024));
+          controller.close();
+        }
+      })
+    };
   });
   const result = await downloadMastProduct({ dataURI: "mast:test" });
   assert.equal(result.byteLength, 2880);
+  assert.deepEqual(Array.from(new Uint8Array(result.slice(0, 32))), Array.from(expected.slice(0, 32)));
 });
 
 test("NASA Exoplanet Archive supports KIC and maps to Kepler KOI table", async () => {
@@ -151,5 +162,42 @@ test("NASA Exoplanet Archive requests time out and validate the JSON shape", asy
   await assert.rejects(
     searchExoplanetArchive("KIC 11904151"),
     /JSON array was expected/
+  );
+});
+
+test("bounded response reader combines chunks without relying on Content-Length", async () => {
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(Uint8Array.from([1, 2, 3]));
+      controller.enqueue(Uint8Array.from([4, 5]));
+      controller.close();
+    }
+  });
+  const buffer = await readBoundedResponseBody({ body }, 10);
+  assert.deepEqual(Array.from(new Uint8Array(buffer)), [1, 2, 3, 4, 5]);
+});
+
+test("bounded response reader cancels an oversized stream before consuming it fully", async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(4));
+      controller.enqueue(new Uint8Array(4));
+    },
+    cancel() {
+      cancelled = true;
+    }
+  });
+  await assert.rejects(
+    readBoundedResponseBody({ body }, 6),
+    /exceeds the 100 MB import limit/
+  );
+  assert.equal(cancelled, true);
+});
+
+test("bounded response reader fails closed when streaming is unavailable", async () => {
+  await assert.rejects(
+    readBoundedResponseBody({ arrayBuffer: async () => new ArrayBuffer(8) }, 10),
+    /Streaming response access is unavailable/
   );
 });
