@@ -270,7 +270,6 @@ function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}
       blockLengthObservations: blockLength,
       exceedances,
       surrogates: trials,
-      exceedances,
       exceedanceRate: (exceedances + 1) / (trials + 1),
       resolution: 1 / (trials + 1)
     });
