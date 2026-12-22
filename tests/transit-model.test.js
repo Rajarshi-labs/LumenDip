@@ -71,15 +71,16 @@ test("circular-orbit light curve produces a symmetric transit around the epoch",
 test("finite exposure integration softens a point-sampled ingress", () => {
   const contactOffset = uniformParameters.periodDays /
     (2 * Math.PI) * Math.asin((1 + uniformParameters.radiusRatio) / uniformParameters.scaledSemiMajorAxis);
-  const time = uniformParameters.epoch - contactOffset + 0.001;
+  const time = uniformParameters.epoch - contactOffset - 0.005;
   const instantaneous = transitFluxAtTime(time, uniformParameters);
   const integrated = transitLightCurve([time], uniformParameters, {
     exposureDurationDays: 0.02,
     exposureSubsamples: 9
   })[0];
-  assert.ok(integrated > instantaneous,
-    "exposure averaging around ingress should dilute the instantaneous depth");
-  assert.ok(integrated < 1);
+  assert.equal(instantaneous, 1,
+    "the point sample just before first contact should remain out of transit");
+  assert.ok(integrated < instantaneous,
+    "an exposure spanning first contact must include some occulted stellar flux");
 });
 
 test("transit model rejects non-physical orbital and limb-darkening parameters", () => {
