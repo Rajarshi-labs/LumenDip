@@ -200,7 +200,21 @@ export function parseFitsLightCurve(buffer, options = {}) {
     m: 1 / 1440, min: 1 / 1440, minute: 1 / 1440, minutes: 1 / 1440,
     h: 1 / 24, hr: 1 / 24, hour: 1 / 24, hours: 1 / 24
   };
-  const timeScale = unitScales[timeUnit];
+  let timeScale = unitScales[timeUnit];
+  if (!Number.isFinite(timeScale)) {
+    // Some Kepler products use TUNITn as a legacy label ("BJD - 2454833")
+    // rather than a pure physical unit. Treat only this exact day-based form
+    // specially and verify that its offset agrees with the FITS time reference.
+    const descriptiveBjd = timeUnit.match(/^(?:bjd|jd)\s*-\s*(\d+(?:\.\d+)?)$/);
+    if (descriptiveBjd) {
+      const labelReference = Number(descriptiveBjd[1]);
+      if (reference === 0) reference = labelReference;
+      else if (Math.abs(reference - labelReference) > 1e-6) {
+        throw new Error("FITS TIME column label and BJD reference disagree.");
+      }
+      timeScale = 1;
+    }
+  }
   if (!Number.isFinite(timeScale)) {
     throw new Error("Unsupported FITS time unit in the TIME column: " + timeUnit);
   }
