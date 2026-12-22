@@ -1,83 +1,143 @@
 # LumenDip
 
-LumenDip is a browser-based exoplanet transit photometry exploration tool. It visualizes time-series stellar brightness and runs a transparent, simplified box-least-squares-style search for repeating dips.
+LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepler/K2/TESS-style light curves, searches for repeated transit-like dimming with a weighted, phase-binned Box Least Squares (BLS) approximation, and plots both the time series and the phase-folded signal.
 
-**Important:** LumenDip is an educational/research prototype, not a validated exoplanet discovery pipeline. A periodic signal is a candidate for further vetting, not a confirmed planet. False positives can arise from stellar variability, eclipsing binaries, instrumental systematics, data gaps and other effects.
+**Scientific status:** LumenDip is an educational and research-prototyping tool. It is not a validated planet-confirmation pipeline, does not use an AI/ML classifier, and must not be used to announce a confirmed exoplanet. Its outputs are transit-search candidates for further vetting.
 
-## What it does
+## Features
 
-- Loads CSV, TSV, whitespace-delimited TXT and DAT files containing time and flux columns.
-- Processes the selected file locally in the browser; no upload service or backend is used.
-- Normalizes flux using a robust upper-quantile reference level.
-- Searches a user-selected period range for repeating box-shaped flux dips. For very large uploads, the period screen uses up to 30,000 uniformly spaced observations; all observations remain available to the plotted series.
-- Displays a light curve and a phase-folded view when repeat events can be identified.
-- Reports transit depth, a screening SNR statistic, observed event count, a trial period and duration.
-- Estimates planet radius from depth only when an assumed host-star radius is provided.
+### Light-curve analysis
 
-## Run locally
+- Imports CSV, TSV, whitespace-delimited TXT/DAT files with time, flux, optional flux-error and optional quality columns.
+- Imports uncompressed FITS binary-table products with scalar TIME, PDCSAP_FLUX (preferred) or SAP_FLUX columns, optional flux errors and QUALITY.
+- Sorts time samples and combines duplicate timestamps using inverse-variance weighting where errors are available.
+- Excludes non-zero NASA QUALITY values by default; the UI can retain flagged observations for comparison.
+- Estimates a robust reference flux and high-side scatter.
+- Performs a weighted, phase-binned BLS-style box search over trial periods and transit durations, followed by local frequency-peak refinement.
+- Requires at least two distinct observed transit events before reporting an orbital period.
+- Displays transit depth, depth uncertainty, a BLS depth-SNR ranking statistic, estimated period, epoch, duration, approximate planet radius, and the number of repeated events.
+- Folds the observations around the returned period for visual inspection.
+- Runs analysis in a browser Web Worker so the interface remains responsive during the search.
 
-No build step or dependency installation is required for the website. Because the app uses JavaScript modules, serve the directory over HTTP rather than opening index.html as a file URL.
+### NASA archive integration
 
-For example, with Python installed:
+- Searches the public Mikulski Archive for Space Telescopes (MAST) for Kepler, K2 and TESS time-series observations using a target name, KIC ID or TIC ID.
+- Lists available FITS light-curve products and imports the selected product directly into the browser.
+- Cross-checks KIC IDs against the NASA Exoplanet Archive Kepler Objects of Interest Q1–Q17 DR25 table.
+- Cross-checks TIC IDs and TOI identifiers against the NASA Exoplanet Archive TESS Objects of Interest table.
+- Archive search happens only after the user clicks the search button. Local uploads are not transmitted to MAST or NASA.
+
+### False-alarm diagnostic
+
+When the BLS search finds at least two apparent events, LumenDip can run a reproducible, coarse flux-permutation diagnostic. It shuffles the normalized flux values across observation times and compares the strongest shuffled BLS scores with the observed score. The browser UI currently runs 48 shuffles; its best possible reported resolution is therefore about 2.0%.
+
+**This is not a calibrated false-alarm probability.** Shuffling destroys time-correlated stellar variability and instrument systematics, so the test can underestimate false alarms for red-noise-dominated data. Use the result as a rough diagnostic only, not as a significance claim. The 7.1σ screening threshold is likewise a heuristic.
+
+## Quick start
+
+Node.js 22 or newer is recommended.
+
+~~~bash
+npm install
+npm start
+~~~
+
+Open http://127.0.0.1:4173.
+
+The local server is a small static-file server implemented with Node built-ins. No backend, database or secret key is needed. For a quick alternative, Python's built-in server also works:
 
 ~~~bash
 python -m http.server 8000
 ~~~
 
-Then open http://localhost:8000.
-
-## Tests
-
-Node.js 20 or newer is recommended.
+## Verification
 
 ~~~bash
 npm test
+npm run test:e2e
 ~~~
 
-The tests cover parsing, malformed input, repeated-period recovery and the single-transit limitation.
+npm test runs JavaScript syntax checks and Node regression tests covering:
+
+- CSV and whitespace parsing, sorting, duplicate handling and invalid files.
+- Recovery of injected repeated transit periods.
+- Rejection of single-event and flat-noise false positives.
+- Quality-flag masking and weighted BLS depth/duration estimates.
+- Reproducibility and finite resolution of the permutation diagnostic.
+- FITS binary-table parsing, BJD reference handling and quality filtering.
+- MAST and NASA Exoplanet Archive request contracts.
+- Main page asset wiring.
+
+npm run test:e2e runs Playwright Chromium checks covering page load, background-worker demo analysis, manual CSV upload, a mocked MAST → FITS → quality-filtered import, Exoplanet Archive rendering, and mobile layout overflow.
 
 ## Input format
 
-The first two columns should contain observation time and measured flux. A header row is supported. Column labels containing time, BJD, JD or BTJD are recognized as time columns; labels containing flux, brightness or relative_intensity are recognized as flux columns.
+A header row is supported. Column names containing time, BJD, JD or BTJD are recognized as time. Names containing PDCSAP_FLUX, SAP_FLUX, relative_flux, flux or brightness are recognized as flux. Error columns such as flux_err and quality columns such as QUALITY are optional.
 
 Example:
 
 ~~~csv
-time,relative_flux,flux_error
-0.00,1.00012,0.0008
-0.02,0.99998,0.0008
-0.04,1.00021,0.0008
+time,relative_flux,flux_error,quality
+0.00,1.00012,0.0008,0
+0.02,0.99998,0.0008,0
+0.04,1.00021,0.0008,0
 ~~~
 
-Comment lines beginning with # or // are ignored. At least ten distinct numeric time/flux observations are required. The file size limit in the UI is 20 MB.
+Text inputs need at least 10 distinct time/flux observations. Manual files are limited to 100 MB in the UI.
 
-## Interpretation and scientific limitations
+## Method and limitations
 
-### Period search
+### Weighted, phase-binned BLS
 
-The current search is a compact, phase-binned box-search approximation. It tests a finite grid of trial periods and transit-window widths. It is designed to make the workflow understandable and usable in a browser, not to reproduce a production-grade BLS implementation. Grid resolution, sampling cadence and gaps can bias the reported period and duration.
+The search is a simplified implementation of a weighted periodic box model inspired by the BLS method of Kovács, Zucker & Mazeh (2002). It bins normalized observations by phase for a finite grid of trial frequencies, evaluates box-shaped windows of selected durations using weighted in-transit/out-of-transit means, then refines the best coarse frequency locally.
 
-### SNR and candidate label
+The browser implementation is not a drop-in replacement for Astropy's BoxLeastSquares implementation. Finite period grids, binning, gaps, cadence, stellar variability and detrending choices can shift the best period and depth. Very large inputs are downsampled uniformly to at most 12,000 observations for the period search; all accepted observations remain in the plot. The search grid is capped at 3,500 trial frequencies, and the UI flags when that cap is reached.
 
-The displayed SNR is a screening statistic derived from the estimated transit depth, robust scatter and in-transit sample count. The 7.1-sigma value is used as a familiar screening heuristic; it is **not** a calibrated false-alarm probability and the UI does not claim AI confidence.
+### Radius estimate
 
-### Planet radius
+For a small, opaque, fully superimposed planet in a simple transit geometry, Rp/Rstar is approximately the square root of transit depth. LumenDip multiplies this ratio by the user-supplied stellar radius. The estimate ignores limb darkening, impact parameter, dilution/blending, grazing geometry, stellar-radius uncertainty and eccentricity effects. The default stellar radius is only a placeholder assumption. Do not interpret the planet-radius result without a reliable stellar characterization and a transit-shape fit.
 
-The approximate radius uses Rp/Rstar approximately equal to square root of fractional transit depth, then multiplies by the user-entered stellar radius. This assumes a simple, fully superimposed, opaque-planet transit and ignores limb darkening, impact parameter, dilution, stellar uncertainty and other effects. A wrong stellar radius yields a wrong planet radius.
+### Archive dispositions
 
-### Before scientific use
+A Kepler Object of Interest or TESS Object of Interest is not automatically a confirmed planet. The NASA Exoplanet Archive includes candidate, false-positive, confirmed and not-dispositioned states; a KOI/TOI disposition is contextual reference data, not a verdict on the locally analyzed light curve.
 
-A serious validation pipeline needs careful quality-flag handling, outlier and systematic correction, robust detrending, more complete BLS period refinement, bootstrap or injection/recovery false-alarm assessment, transit-shape fitting, secondary-eclipse and odd/even checks, centroid and blend vetting, stellar characterization and independent follow-up. Do not use this prototype to announce a confirmed planet.
+### Required validation before research claims
+
+A production scientific workflow would still need, at minimum:
+
+- Mission-specific quality-mask policy and cadence-aware gap handling.
+- Detrending / systematic correction that avoids removing transit signals.
+- A more thoroughly validated BLS implementation with injection-recovery and window-function analysis.
+- Correlated-noise-aware bootstrap or red-noise false-alarm assessment.
+- Transit-model fitting including limb darkening and parameter uncertainties.
+- Odd/even transit, secondary eclipse, centroid/blend and contamination checks.
+- Stellar characterization and independent follow-up.
 
 ## Architecture
 
-- index.html: page structure and controls
+- index.html: workspace structure and controls
 - css/main.css: responsive interface
-- js/parser.js: text photometry parser
-- js/analysis.js: normalization, period search and derived quantities
-- js/chart.js: dependency-free canvas plots
-- js/app.js: browser UI and file handling
-- tests/analysis.test.js: Node test suite
+- js/parser.js: CSV/TSV/TXT/DAT parser
+- js/fits.js: supported FITS binary-table reader
+- js/mast.js: MAST archive and NASA Exoplanet Archive requests
+- js/analysis.js: weighted phase-binned BLS and permutation diagnostic
+- js/analysis-worker.js: off-main-thread analysis
+- js/chart.js: dependency-free Canvas plots
+- js/app.js: UI, uploads, NASA archive workflows and rendering
+- scripts/serve.js: local development/test server
+- tests/: Node regression and API-contract tests
+- e2e/: Playwright browser tests
+
+## Data-source documentation
+
+- [MAST API services](https://mast.stsci.edu/api/v0/_services.html)
+- [MAST API request examples](https://mast.stsci.edu/api/v0/pyex.html)
+- [NASA Exoplanet Archive TAP guide](https://exoplanetarchive.ipac.caltech.edu/docs/TAP/usingTAP.html)
+- [Kepler Objects of Interest table columns](https://exoplanetarchive.ipac.caltech.edu/docs/API_kepcandidate_columns.html)
+- [Kepler KOI activity table purpose and releases](https://exoplanetarchive.ipac.caltech.edu/docs/PurposeOfKOITable.html)
+- [Astropy Box Least Squares guide](https://docs.astropy.org/en/stable/timeseries/bls.html)
+
+For scientific publications using the NASA Exoplanet Archive, follow its [dataset citation and acknowledgement guidance](https://exoplanetarchive.ipac.caltech.edu/docs/acknowledging_the_archive.html).
 
 ## License
 
