@@ -74,11 +74,14 @@ async function mastRequest(request, signal, options = {}) {
       } catch {
         throw new Error("MAST returned an invalid JSON response.");
       }
-      if (!payload || typeof payload !== "object" || Array.isArray(payload) || !Array.isArray(payload.data)) {
-        throw new Error("MAST returned an unexpected response; the data field must be an array.");
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new Error("MAST returned an unexpected response.");
       }
       if (payload.status && payload.status !== "COMPLETE") {
         throw new Error(payload.msg || payload.message || "MAST did not complete the archive query.");
+      }
+      if (!Array.isArray(payload.data)) {
+        throw new Error("MAST returned an unexpected response; the data field must be an array.");
       }
       return payload;
     }
@@ -151,7 +154,7 @@ export async function getMastLightCurveProducts(observation, signal, options = {
 }
 export async function downloadMastProduct(product, signal, options = {}) {
   const uri = product?.dataURI || product?.dataUri;
-  if (typeof uri !== "string" || !/^mast:[^\\s]+$/i.test(uri)) {
+  if (typeof uri !== "string" || !/^mast:[^\s]+$/i.test(uri)) {
     throw new Error("MAST product did not include a valid downloadable data URI.");
   }
   return withRequestTimeout(
