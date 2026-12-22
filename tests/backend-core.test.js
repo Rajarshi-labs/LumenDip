@@ -152,3 +152,34 @@ test("moving-block resampling handles single-cadence segments without dropping t
   const result = resampleMovingBlocks(residuals, segments, 4, () => 0);
   assert.deepEqual(Array.from(result), [1, 2, 100, 4, 5]);
 });
+
+test("canonical preparation rejects blank direct-input time and flux values", () => {
+  const points = Array.from({ length: 12 }, (_, index) => ({
+    time: index,
+    flux: 1,
+    quality: 0
+  }));
+  points[1].time = "";
+  points[2].flux = "   ";
+  points[3].quality = "   ";
+  const prepared = prepareLightCurve(points, { excludeFlagged: false });
+  assert.equal(prepared.rejectedInvalidCount, 2);
+  assert.equal(prepared.points.length, 10);
+  assert.equal(prepared.points.find((point) => point.time === 3).quality, null,
+    "a blank quality value must remain unknown instead of becoming quality zero");
+});
+
+test("duplicate inverse-variance weights remain finite for extreme valid uncertainty scales", () => {
+  const points = Array.from({ length: 10 }, (_, index) => ({
+    time: index,
+    flux: 1,
+    error: 0.001
+  }));
+  points.push({ time: 0, flux: 9, error: 1e-300 });
+  points[0].error = 1e300;
+  const prepared = prepareLightCurve(points, { excludeFlagged: false });
+  const merged = prepared.points.find((point) => point.time === 0);
+  assert.equal(merged.flux, 9);
+  assert.equal(merged.error, 1e-300);
+  assert.ok(Number.isFinite(merged.flux) && Number.isFinite(merged.error));
+});
