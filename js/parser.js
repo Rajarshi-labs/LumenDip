@@ -1,3 +1,5 @@
+import { prepareLightCurve } from "./data-preparation.js";
+
 // CSV/TSV/TXT/DAT photometry parser with NASA-style metadata columns.
 export function parseLightCurve(input, options = {}) {
   if (typeof input !== "string" || !input.trim()) throw new Error("The selected file is empty.");
@@ -44,23 +46,5 @@ export function parseLightCurve(input, options = {}) {
     points.push({ time, flux, error, quality });
   }
 
-  if (points.length < 10) throw new Error("Could not find at least 10 valid numeric time/flux rows. Check the column names and file format.");
-  points.sort((a, b) => a.time - b.time);
-  const unique = [];
-  for (const point of points) {
-    const previous = unique[unique.length - 1];
-    if (previous && point.time === previous.time) {
-      const previousWeight = previous.error ? 1 / (previous.error * previous.error) : 1;
-      const nextWeight = point.error ? 1 / (point.error * point.error) : 1;
-      previous.flux = (previous.flux * previousWeight + point.flux * nextWeight) / (previousWeight + nextWeight);
-      previous.error = previous.error && point.error ? Math.sqrt(1 / (previousWeight + nextWeight)) : (previous.error || point.error);
-      previous.quality = Math.max(previous.quality || 0, point.quality || 0);
-      continue;
-    }
-    unique.push(point);
-  }
-  if (unique.length < 10 || unique[unique.length - 1].time <= unique[0].time) {
-    throw new Error("The time column must contain at least 10 distinct observations spanning a non-zero interval.");
-  }
-  return unique;
+  return prepareLightCurve(points, { excludeFlagged: false }).points;
 }
