@@ -445,7 +445,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
 
   // Do not promote a signal when the red-noise diagnostic was skipped or
   // could not be estimated. Missing significance evidence is not a pass.
-  const candidate = hasRepeatedTransit && snr >= 7.1 &&
+  const candidate = hasRepeatedTransit && !search.gridLimited && snr >= 7.1 &&
     binaryDiagnostics.flags.length === 0 &&
     Boolean(nullDiagnostic) && nullDiagnostic.exceedanceRate <= 0.05;
   const stellarRadiusSolar = Math.max(0.05, Number(options.stellarRadiusSolar) || 1);
@@ -488,6 +488,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     status: binaryDiagnostics.flags.includes("ODD_EVEN_DEPTH_MISMATCH") || binaryDiagnostics.flags.includes("SECONDARY_ECLIPSE")
       ? "Possible eclipsing-binary signature — do not treat as a planet candidate" :
       candidate ? "Promising periodic transit signal — independent vetting required" :
+      hasRepeatedTransit && search.gridLimited ? "Period-search grid was capped; candidate screening is withheld until the search range or trial budget is refined" :
       hasRepeatedTransit && nullDiagnostic && nullDiagnostic.exceedanceRate > 0.05 ? "Periodic dip found, but the red-noise block-bootstrap diagnostic is inconclusive" :
       hasRepeatedTransit ? "Repeating transit-like dip found; inspect the signal and window function" :
       eventCount === 1 ? "Single dip only; orbital period cannot be established" :
