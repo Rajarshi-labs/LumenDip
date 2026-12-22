@@ -47,6 +47,10 @@ test("real Kepler-10 Q6 FITS: verifies provenance, QUALITY filtering and recover
   assert.ok(periodErrorMinutes < 5,
     `recovered period should be within five minutes of the NASA reference; got ${result.periodDays} d (${periodErrorMinutes.toFixed(2)} min error)`);
   assert.ok(result.eventCount >= 2, "the reported period must be supported by multiple observed events");
+  assert.ok(result.snr > 20 && result.snr < 200,
+    "the uncertainty-weighted BLS statistic should remain finite and physically meaningful for the real FITS errors");
+  assert.ok(result.depthUncertainty < result.depthFraction,
+    "the measured transit-depth uncertainty must be smaller than the recovered depth in this benchmark");
   assert.ok(result.durationHours >= 0.5 && result.durationHours <= 4,
     "the recovered event duration should be physically plausible for the benchmark target");
 
