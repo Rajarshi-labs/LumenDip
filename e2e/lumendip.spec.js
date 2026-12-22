@@ -178,6 +178,129 @@ test("NASA search cross-checks a KIC and imports a quality-filtered FITS product
   await expect(page.locator("#status")).toContainText("Excluded 2 non-zero QUALITY observations");
 });
 
+test("named target search resolves NASA aliases and enriches the target from Gaia DR3", async ({ page }) => {
+  await page.route("https://mast.stsci.edu/api/v0/invoke", async (route) => {
+    const request = JSON.parse(new URLSearchParams(route.request().postData() || "").get("request"));
+    const data = request.service === "Mast.Caom.Filtered"
+      ? [{
+          obsid: 654321,
+          obs_collection: "Kepler",
+          obs_id: "kplr011904151",
+          target_name: "Kepler-10",
+          s_ra: 294.1769,
+          s_dec: 50.2413,
+          t_min: 120,
+          t_max: 150,
+          dataproduct_type: "timeseries"
+        }]
+      : [];
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ status: "COMPLETE", data })
+    });
+  });
+
+  await page.route("https://exoplanetarchive.ipac.caltech.edu/cgi-bin/Lookup/nph-aliaslookup.py?**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({
+        manifest: {
+          requested_name: "Kepler-10 b",
+          resolved_name: "Kepler-10 b",
+          system_name: "Kepler-10",
+          lookup_status: "OK",
+          compilation_date: "2026-12-20"
+        },
+        system: {
+          objects: {
+            stellar_set: {
+              stars: {
+                "Kepler-10": {
+                  alias_set: { aliases: ["KIC 11904151", "TIC 38846515"] }
+                }
+              }
+            },
+            planet_set: {
+              planets: {
+                "Kepler-10 b": {
+                  alias_set: { default_name: "Kepler-10 b", aliases: ["KOI-72.01"] }
+                }
+              }
+            }
+          }
+        }
+      })
+    });
+  });
+
+  await page.route("https://exoplanetarchive.ipac.caltech.edu/TAP/sync?**", async (route) => {
+    const query = new URL(route.request().url()).searchParams.get("query") || "";
+    expect(query).toMatch(/from pscomppars/i);
+    expect(query).toMatch(/hostname\s*=\s*'Kepler-10'/i);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify([{
+        pl_name: "Kepler-10 b",
+        hostname: "Kepler-10",
+        discoverymethod: "Transit",
+        pl_orbper: 0.837,
+        pl_trandur: 1.8,
+        pl_trandep: 0.015,
+        pl_rade: 1.4,
+        st_rad: 0.98,
+        st_teff: 5700
+      }])
+    });
+  });
+
+  await page.route("https://gea.esac.esa.int/tap-server/tap/sync?**", async (route) => {
+    const query = new URL(route.request().url()).searchParams.get("QUERY") || "";
+    expect(query).toMatch(/gaiadr3\.gaia_source/i);
+    expect(query).toMatch(/astrophysical_parameters/i);
+    expect(query).toMatch(/CIRCLE\('ICRS'/i);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({
+        metadata: [
+          { name: "source_id" },
+          { name: "ra" },
+          { name: "dec" },
+          { name: "parallax" },
+          { name: "phot_g_mean_mag" },
+          { name: "bp_rp" },
+          { name: "ruwe" },
+          { name: "teff_gspphot" },
+          { name: "radius_gspphot" },
+          { name: "separation_deg" }
+        ],
+        data: [[
+          "1234567890123456789", 294.1769, 50.2413, 8.2, 10.4, 0.75, 1.04, 5700, 0.98, 0.0002
+        ]]
+      })
+    });
+  });
+
+  await page.goto("/");
+  await page.locator("#mast-target").fill("Kepler-10 b");
+  await page.locator("#mast-search").click();
+
+  await expect(page.locator("#archive-reference")).toBeVisible();
+  await expect(page.locator("#archive-reference")).toContainText("Resolved Kepler-10 b");
+  await expect(page.locator("#archive-reference")).toContainText("KIC 11904151");
+  await expect(page.locator("#archive-reference")).toContainText("Kepler-10 b · Transit");
+  await expect(page.locator("#archive-reference")).toContainText("Gaia DR3 1234567890123456789");
+  await expect(page.locator("#archive-reference")).toContainText("temperature 5700 K");
+  await expect(page.locator("#mast-results")).toContainText("Kepler-10");
+});
+
 test("mobile layout remains within the viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
