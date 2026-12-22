@@ -23,7 +23,10 @@ function runAnalysis(points, options) {
 function beginDatasetLoad(reason = "Superseded by a newer dataset request.") {
   state.loadId += 1;
   state.analysisId += 1;
+  state.searchId += 1;
   analysisClient.cancel(reason);
+  state.mastAbort?.abort();
+  state.mastAbort = null;
   state.importAbort?.abort();
   state.importAbort = null;
   return state.loadId;
