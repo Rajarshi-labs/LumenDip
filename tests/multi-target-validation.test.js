@@ -114,6 +114,8 @@ test("transit injection is recovered when added to real Kepler photometric noise
     `injected period should recover within three minutes; got ${result.periodDays} d`);
   assert.ok(result.eventCount >= 5);
   assert.ok(result.depthPpm > 250 && result.depthPpm < 1000);
+  assert.equal(result.candidate, false,
+    "a transit with its red-noise diagnostic deliberately skipped must not receive a candidate screening label");
 });
 
 test("a primary/secondary eclipsing-binary impostor fails the odd/even consistency screen", () => {
