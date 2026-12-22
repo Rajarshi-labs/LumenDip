@@ -21,14 +21,17 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 - Offers opt-in physical transit-shape fitting using a quadratic limb-darkened, circular-orbit model and finite-exposure integration. This fit holds the BLS period fixed and reports convergence plus conditional local-linear errors only when the covariance is identifiable.
 - Runs analysis in a browser Web Worker so the interface remains responsive during the search.
 
-### NASA archive integration
+### Public astronomy catalog integration
 
 - Searches the public Mikulski Archive for Space Telescopes (MAST) for Kepler, K2 and TESS time-series observations using a target name, KIC ID or TIC ID.
 - Lists available FITS light-curve products and imports the selected product directly into the browser.
-- Cross-checks KIC IDs against the NASA Exoplanet Archive Kepler Objects of Interest Q1–Q17 DR25 table.
-- Cross-checks TIC IDs and TOI identifiers against the NASA Exoplanet Archive TESS Objects of Interest table.
-- Archive search happens only after the user clicks the search button. Local uploads are not transmitted to MAST or NASA.
-- MAST and Exoplanet Archive requests have a 30-second default timeout, support cancellation, and reject malformed response payloads. MAST FITS downloads enforce the 100 MB limit using `Content-Length` when available and verify the actual downloaded byte length.
+- Requests MAST observation sky coordinates (`s_ra`, `s_dec`) so a returned observation can be cross-matched against the Gaia catalog.
+- Uses the NASA Exoplanet Archive System Aliases service to resolve named planets and host stars to their recognized system name and catalog aliases.
+- For resolved named systems, queries the NASA Exoplanet Archive `pscomppars` table for known planetary and host-star parameters. KIC, TIC and TOI identifiers continue to use their dedicated KOI/TOI tables.
+- Uses MAST's public `Mast.Catalogs.GaiaDR3.Cone` service for a small cone search around the selected observation coordinates. The results show source ID, angular separation, parallax, proper motion, G-band magnitude and variability flag. This MAST mirror is used instead of a direct ESA TAP browser request.
+- Archive search happens only after the user clicks the search button. Local light-curve files and their photometry are not transmitted to MAST, the NASA Exoplanet Archive or Gaia. Only the entered target name/ID and returned archive coordinates are used for catalog lookup.
+- These public archive requests are anonymous: the integrated workflow does not require an API key, account token or secret stored in the browser. It uses MAST and Exoplanet Archive public services, not unrelated NASA APIs such as APOD or launch feeds.
+- MAST and Exoplanet Archive requests have a 30-second default timeout, support cancellation and reject malformed payloads. MAST FITS downloads enforce the 100 MB limit while streaming the response.
 - Includes reproducible real-observation regression benchmarks for Kepler-10 b and Kepler-8 b using public Kepler Q6 and Q1 PDCSAP FITS products.
 
 ### Red-noise bootstrap diagnostic
@@ -168,12 +171,17 @@ The following components are present as research-prototyping tools, but require 
 
 ## Data-source documentation
 
-- [MAST API services](https://mast.stsci.edu/api/v0/_services.html)
+- [MAST API services](https://mast.stsci.edu/api/v0/_services.html) — includes the Gaia DR3 cone-search service.
+- [MAST Gaia DR3 field descriptions](https://mast.stsci.edu/api/v0/_gaiafields.html)
 - [MAST API request examples](https://mast.stsci.edu/api/v0/pyex.html)
 - [NASA Exoplanet Archive TAP guide](https://exoplanetarchive.ipac.caltech.edu/docs/TAP/usingTAP.html)
+- [NASA Exoplanet Archive System Aliases lookup](https://exoplanetarchive.ipac.caltech.edu/docs/ExoplanetArchiveAliases.pdf)
+- [NASA Planetary Systems / PSCompPars column definitions](https://exoplanetarchive.ipac.caltech.edu/docs/API_TD_columns.html)
 - [Kepler Objects of Interest table columns](https://exoplanetarchive.ipac.caltech.edu/docs/API_kepcandidate_columns.html)
 - [Kepler KOI activity table purpose and releases](https://exoplanetarchive.ipac.caltech.edu/docs/PurposeOfKOITable.html)
 - [Astropy Box Least Squares guide](https://docs.astropy.org/en/stable/timeseries/bls.html)
+
+**API key policy:** the services currently integrated into LumenDip are public archive endpoints and do not require a user API key. Do not paste personal tokens into source files or commit secrets. Services such as NASA ADS require a private token and are not part of the browser application; adding them would require a server-side secret store and a separate literature-search feature.
 
 For scientific publications using the NASA Exoplanet Archive, follow its [dataset citation and acknowledgement guidance](https://exoplanetarchive.ipac.caltech.edu/docs/acknowledging_the_archive.html).
 
