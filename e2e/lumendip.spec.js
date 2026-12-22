@@ -80,6 +80,8 @@ test("bundled Kepler-8 real-data benchmark loads and recovers its published peri
   expect(Number.isFinite(recoveredPeriodDays)).toBe(true);
   expect(Math.abs(recoveredPeriodDays - 3.522498429) * 24 * 60).toBeLessThan(5);
   await expect(page.locator("#result-detail")).toContainText(/Known-target benchmark: Kepler-8 b/);
+  await expect(page.locator("#result-detail")).toContainText(/Time reference: BJD days/);
+  await expect(page.locator("#result-detail")).toContainText(/Declared time system: TDB/);
   await expect(page.locator("#result-detail")).toContainText(/preselected 3.3–3.75 d period range/);
   await expect(page.locator("#status")).toContainText("Analysed 1,452 usable observations");
 });
