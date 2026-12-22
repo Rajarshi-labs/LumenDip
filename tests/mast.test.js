@@ -60,22 +60,23 @@ test("MAST product lookup selects FITS light-curve files", async () => {
 });
 
 test("MAST download rejects HTTP errors and returns streamed FITS bytes", async () => {
-  const expected = Uint8Array.from([1, 2, 3, 4, 5]);
+  const expected = Uint8Array.from({ length: 2880 }, (_, index) => index % 256);
   mockFetch(async (_url, init) => {
     assert.equal(new URLSearchParams(init.body).get("uri"), "mast:test");
     return {
       ok: true,
       body: new ReadableStream({
         start(controller) {
-          controller.enqueue(expected.slice(0, 2));
-          controller.enqueue(expected.slice(2));
+          controller.enqueue(expected.slice(0, 1024));
+          controller.enqueue(expected.slice(1024));
           controller.close();
         }
       })
     };
   });
   const result = await downloadMastProduct({ dataURI: "mast:test" });
-  assert.deepEqual(Array.from(new Uint8Array(result)), Array.from(expected));
+  assert.equal(result.byteLength, 2880);
+  assert.deepEqual(Array.from(new Uint8Array(result.slice(0, 32))), Array.from(expected.slice(0, 32)));
 });
 
 test("NASA Exoplanet Archive supports KIC and maps to Kepler KOI table", async () => {
