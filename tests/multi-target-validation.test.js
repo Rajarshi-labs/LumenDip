@@ -59,7 +59,7 @@ function shuffle(values, seed = 911) {
   return copy;
 }
 
-test("real Kepler-8 Q1 FITS: verifies confirmed-planet period and mission quality mask", () => {
+test("real Kepler-8 Q1 FITS: verifies confirmed-planet period and mission quality mask", (t) => {
   const parsed = loadKepler8();
   assert.equal(parsed.points.length, 1624, "FITS parser should retain finite rows before quality filtering");
   assert.equal(parsed.metadata.rejectedInvalidCount, 15);
@@ -87,6 +87,23 @@ test("real Kepler-8 Q1 FITS: verifies confirmed-planet period and mission qualit
   assert.ok(result.bestPeriodScore > 7.1);
   assert.equal(result.eclipsingBinaryFlags.length, 0,
     "the known planet should not trigger the basic odd/even or secondary-eclipse EB screens");
+
+  t.diagnostic("Kepler-8 b / KIC 006922244, Q1 long cadence: " + JSON.stringify({
+    rawRows: 1639,
+    invalidRows: parsed.metadata.rejectedInvalidCount,
+    finiteRows: parsed.points.length,
+    rejectedQualitySamples: result.rejectedQualityCount,
+    qualityZeroSamples: result.pointCount,
+    recoveredPeriodDays: Number(result.periodDays.toFixed(7)),
+    referencePeriodDays: KEPLER8_PERIOD_DAYS,
+    periodErrorMinutes: Number(periodErrorMinutes.toFixed(2)),
+    durationHours: Number(result.durationHours.toFixed(2)),
+    eventCount: result.eventCount,
+    depthPpm: Number(result.depthPpm.toFixed(2)),
+    noisePpm: Number(result.noisePpm.toFixed(2)),
+    depthUncertaintyPpm: Number((result.depthUncertainty * 1e6).toFixed(2)),
+    blsScore: Number(result.bestPeriodScore.toFixed(2))
+  }));
 });
 
 test("transit injection is recovered when added to real Kepler photometric noise", () => {
