@@ -1,163 +1,148 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LumenDip — Exoplanet Transit Detector</title>
-  <link rel="stylesheet" href="css/main.css" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070b13">
+  <meta name="description" content="LumenDip: explore exoplanet transit photometry and analyze time-series light curves in your browser.">
+  <title>LumenDip — Exoplanet Transit Analysis</title>
+  <link rel="icon" href="logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/main.css">
 </head>
 <body>
+  <header class="site-header">
+    <a class="brand" href="#top" aria-label="LumenDip home">
+      <img src="logo.png" alt="" width="38" height="38">
+      <span>LUMEN<span class="brand-accent">DIP</span><small>STELLAR PHOTOMETRY LAB</small></span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a href="#how-it-works">How it works</a>
+      <a href="#workspace">Analysis workspace</a>
+      <a href="#method">Method notes</a>
+    </nav>
+    <a class="header-mark" href="https://github.com/Rajarshi-labs/LumenDip" target="_blank" rel="noreferrer">SOURCE ↗</a>
+  </header>
 
-  <!-- ===================== SCENE 1: DEEP SPACE ENTRY ===================== -->
-  <section class="scene" id="scene-1">
-    <canvas id="starfield"></canvas>
-    <div class="scene-content" id="intro-content">
-      <div class="logo-container">
-        <img src="assets/logo.png" alt="LumenDip" class="logo-img" id="logo" />
-        <div class="logo-pulse"></div>
-      </div>
-      <p class="tagline" id="tagline">Detecting worlds hidden in starlight</p>
-      <div class="scroll-hint" id="scroll-hint">
-        <span>SCROLL TO BEGIN</span>
-        <div class="scroll-arrow"></div>
-      </div>
-    </div>
-    <div class="heartbeat-bg" id="heartbeat-bg"></div>
-  </section>
-
-  <!-- ===================== SCENE 2: STAR LOCK-ON ===================== -->
-  <section class="scene" id="scene-2">
-    <div class="scene-content centered">
-      <div class="telescope-frame" id="telescope-frame">
-        <div class="crosshair top-left"></div>
-        <div class="crosshair top-right"></div>
-        <div class="crosshair bottom-left"></div>
-        <div class="crosshair bottom-right"></div>
-        <canvas id="star-canvas"></canvas>
-        <div class="lock-ring" id="lock-ring"></div>
-      </div>
-      <div class="hud-text" id="hud-text">
-        <div class="hud-line" id="hud-line-1">▶ TARGET STAR IDENTIFIED</div>
-        <div class="hud-line" id="hud-line-2">SPECTRAL CLASS: G2V &nbsp;|&nbsp; MAG: 5.46</div>
-        <div class="hud-line" id="hud-line-3">DISTANCE: 1,400 LY &nbsp;|&nbsp; MONITORING…</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ===================== SCENE 3: THE TRANSIT ===================== -->
-  <section class="scene" id="scene-3">
-    <div class="scene-content centered">
-      <div class="transit-label" id="transit-label">TRANSIT IN PROGRESS</div>
-      <div class="transit-stage">
-        <canvas id="transit-canvas"></canvas>
-      </div>
-      <div class="curve-wrapper" id="curve-wrapper">
-        <div class="curve-title">PHOTOMETRIC LIGHT CURVE</div>
-        <canvas id="light-curve-canvas"></canvas>
-        <div class="curve-axis-x">TIME (hours)</div>
-        <div class="curve-axis-y">RELATIVE FLUX</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ===================== SCENE 4: AI DETECTION ===================== -->
-  <section class="scene" id="scene-4">
-    <div class="scene-content centered">
-      <div class="detection-panel" id="detection-panel">
-        <div class="detection-header">
-          <div class="pulse-dot"></div>
-          <span>SIGNAL DETECTED</span>
+  <main id="top">
+    <section class="hero">
+      <div class="hero-orbit orbit-one"></div><div class="hero-orbit orbit-two"></div>
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="live-dot"></span> BROWSER-BASED EXOPLANET ANALYSIS</div>
+        <h1>Find the worlds<br>hidden in <em>starlight.</em></h1>
+        <p>Explore how a planet dims its host star. Load a time-series light curve, search for repeating dips, and inspect the evidence without sending your data to a server.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#workspace">OPEN ANALYSIS WORKSPACE <span>↓</span></a>
+          <button class="button button-quiet" id="demo-button" type="button">LOAD SIMULATED DATA</button>
         </div>
-        <div class="detection-grid">
-          <div class="det-item">
-            <div class="det-label">AI CONFIDENCE</div>
-            <div class="det-value" id="confidence-val">0%</div>
-            <div class="det-bar"><div class="det-fill" id="confidence-fill"></div></div>
+        <div class="hero-footnote"><span>LOCAL PROCESSING</span><i></i><span>NO ACCOUNT REQUIRED</span><i></i><span>OPEN METHODS</span></div>
+      </div>
+      <div class="hero-visual" aria-label="Illustration of a planet transiting its star">
+        <div class="star-halo"></div><div class="star-disc"></div><div class="planet-track"></div><div class="planet-disc"></div>
+        <div class="visual-label label-star"><b>01 / HOST STAR</b><span>Stellar flux</span></div>
+        <div class="visual-label label-planet"><b>02 / TRANSITING BODY</b><span>Partial occultation</span></div>
+        <div class="visual-caption">A SMALL SHADOW. A MEASURABLE SIGNAL.</div>
+      </div>
+    </section>
+
+    <section class="explainer section-shell" id="how-it-works">
+      <div class="section-heading">
+        <div><div class="eyebrow">THE TRANSIT METHOD</div><h2>Read the shadow.<br><em>Infer the orbit.</em></h2></div>
+        <p>When a planet crosses the face of its star, the measured brightness falls. Repeated, regularly spaced dips can reveal an orbital period and help estimate the planet's size.</p>
+      </div>
+      <div class="steps">
+        <article><span>01</span><div class="step-icon">✦</div><h3>Observe</h3><p>Measure stellar brightness over time, ideally across multiple orbital cycles.</p></article>
+        <article><span>02</span><div class="step-icon">◒</div><h3>Find the dip</h3><p>Search for a shallow, box-shaped reduction in relative flux against the baseline.</p></article>
+        <article><span>03</span><div class="step-icon">⌁</div><h3>Test repetition</h3><p>Fold observations by trial periods and check whether dips recur at a consistent phase.</p></article>
+        <article><span>04</span><div class="step-icon">◎</div><h3>Review evidence</h3><p>Inspect depth, signal-to-noise, event count and the assumptions behind size estimates.</p></article>
+      </div>
+    </section>
+
+    <section class="workspace section-shell" id="workspace">
+      <div class="workspace-heading">
+        <div><div class="eyebrow">LUMENDIP / WORKSPACE 01</div><h2>Light-curve <em>analysis</em></h2></div>
+        <div class="privacy-note"><span class="privacy-icon">◇</span> Files are processed locally in this browser.</div>
+      </div>
+
+      <div class="workspace-grid">
+        <aside class="control-panel">
+          <div class="panel-kicker">01 / INPUT DATA</div>
+          <label class="drop-zone" id="drop-zone" for="file-input">
+            <span class="upload-symbol">↑</span>
+            <strong>Drop photometry file here</strong>
+            <span>or browse from your device</span>
+            <small>CSV · TSV · TXT · DAT / up to 20 MB</small>
+            <input id="file-input" type="file" accept=".csv,.tsv,.txt,.dat,text/csv,text/plain">
+          </label>
+          <div class="loaded-file"><span class="file-indicator"></span><span id="dataset-name">No dataset loaded</span></div>
+          <div class="panel-divider"></div>
+          <div class="panel-kicker">02 / STELLAR ASSUMPTIONS</div>
+          <label class="field-label" for="stellar-radius">Host star radius <small>in solar radii</small></label>
+          <input class="field-input" id="stellar-radius" type="number" min="0.05" max="100" step="0.05" value="1">
+          <div class="field-help">Used only to convert the transit depth into an approximate planet radius.</div>
+          <div class="panel-divider"></div>
+          <div class="panel-kicker">03 / PERIOD SEARCH</div>
+          <div class="field-row">
+            <label class="field-label" for="min-period">Minimum <small>days</small><input class="field-input" id="min-period" type="number" min="0.01" step="0.1" value="0.5"></label>
+            <label class="field-label" for="max-period">Maximum <small>days</small><input class="field-input" id="max-period" type="number" min="0.02" step="0.5" value="30"></label>
           </div>
-          <div class="det-item">
-            <div class="det-label">ORBITAL PERIOD</div>
-            <div class="det-value" id="period-val">—</div>
+          <button class="button button-primary button-full" id="reanalyze-button" type="button">RUN ANALYSIS <span>↗</span></button>
+          <p class="privacy-small">No uploads, remote API calls or model inference are performed.</p>
+        </aside>
+
+        <div class="results-column">
+          <div class="metrics-grid">
+            <article class="metric-card"><span>OBSERVATIONS</span><strong id="point-count">—</strong><small>valid time / flux pairs</small></article>
+            <article class="metric-card"><span>TRANSIT DEPTH</span><strong id="depth">—</strong><small>relative flux decrease</small></article>
+            <article class="metric-card"><span>SIGNAL / NOISE</span><strong id="snr">—</strong><small>screening statistic</small></article>
+            <article class="metric-card"><span>ORBITAL PERIOD</span><strong id="period">—</strong><small>repeated events required</small></article>
           </div>
-          <div class="det-item">
-            <div class="det-label">PLANET RADIUS</div>
-            <div class="det-value" id="radius-val">—</div>
+
+          <article class="chart-card">
+            <div class="chart-heading"><div><div class="panel-kicker">04 / TIME SERIES</div><h3>Stellar brightness</h3></div>
+              <div class="segmented"><button id="mode-raw" type="button">RAW</button><button id="mode-normalized" class="active" type="button">NORMALIZED</button></div>
+            </div>
+            <canvas id="light-curve" aria-label="Light curve plot"></canvas>
+            <div class="chart-legend"><span class="legend-dot cyan"></span> Measured flux <span class="chart-x-label">TIME / DAYS</span></div>
+          </article>
+
+          <div class="lower-grid">
+            <article class="chart-card phase-card">
+              <div class="chart-heading"><div><div class="panel-kicker">05 / PERIODICITY</div><h3>Phase-folded signal</h3></div><span class="mini-tag">BLS SCREEN</span></div>
+              <canvas id="phase-curve" aria-label="Phase folded light curve"></canvas>
+            </article>
+            <article class="chart-card parameter-card">
+              <div class="panel-kicker">06 / DERIVED PARAMETERS</div>
+              <div class="parameter-row"><span>Transit duration</span><strong id="duration">—</strong></div>
+              <div class="parameter-row"><span>Approx. planet radius</span><strong id="radius">—</strong></div>
+              <div class="parameter-row"><span>Observed events</span><strong id="events">—</strong></div>
+              <div class="parameter-row"><span>Reference baseline</span><strong id="baseline">—</strong></div>
+              <p class="assumption-note" id="stellar-assumption">*Requires an assumed stellar radius.</p>
+            </article>
           </div>
-          <div class="det-item">
-            <div class="det-label">TRANSIT DEPTH</div>
-            <div class="det-value" id="depth-val">—</div>
-          </div>
+
+          <article class="result-card" id="result-card" data-state="empty">
+            <div class="result-symbol">◎</div><div><div class="panel-kicker">ANALYSIS INTERPRETATION</div><h3 id="result-title">Waiting for observations</h3><p id="result-detail">Load a time/flux dataset to calculate transit metrics.</p></div>
+          </article>
+          <div class="status-line" id="status" role="status" aria-live="polite">Ready. Load a dataset or use the simulated sample.</div>
         </div>
-        <div class="detection-footer">KOI-7923 &nbsp;|&nbsp; CANDIDATE CONFIRMED</div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <!-- ===================== SCENE 5: INTERACTIVE BREAKDOWN ===================== -->
-  <section class="scene" id="scene-5">
-    <div class="scene-content centered">
-      <div class="breakdown-title">EXPLORE THE DATA</div>
-      <div class="breakdown-wrap">
-        <div class="toggle-group">
-          <button class="tog-btn active" id="btn-raw">RAW DATA</button>
-          <button class="tog-btn" id="btn-filtered">FILTERED</button>
-          <button class="tog-btn" id="btn-replay">↺ REPLAY</button>
-        </div>
-        <canvas id="interactive-curve"></canvas>
-        <div class="hover-tooltip" id="hover-tooltip"></div>
+    <section class="method-section section-shell" id="method">
+      <div class="method-copy"><div class="eyebrow">SCIENTIFIC TRANSPARENCY</div><h2>Useful evidence.<br><em>No fake certainty.</em></h2><p>LumenDip uses a simplified box-least-squares-style period screen. It is intended for exploration and triage, not confirmation of an exoplanet. Stellar variability, instrumental systematics, eclipsing binaries and data gaps can all mimic a transit.</p></div>
+      <div class="method-list">
+        <div><b>01</b><span><strong>Signal search</strong><small>Trial periods are tested against phase-binned flux for repeated box-shaped dips.</small></span></div>
+        <div><b>02</b><span><strong>Screening threshold</strong><small>A 7.1σ statistic is shown as a heuristic, not a calibrated false-alarm probability.</small></span></div>
+        <div><b>03</b><span><strong>Planet size</strong><small>Radius uses Rp/R★ ≈ √depth and an explicitly supplied stellar-radius assumption.</small></span></div>
+        <div><b>04</b><span><strong>Validation still needed</strong><small>Scientific use requires detrending, robust BLS refinement, vetting and independent follow-up.</small></span></div>
       </div>
-    </div>
-  </section>
+    </section>
+  </main>
 
-  <!-- ===================== SCENE 6: SCALE EXPANSION ===================== -->
-  <section class="scene" id="scene-6">
-    <canvas id="multi-star-canvas"></canvas>
-    <div class="scene-content centered" id="scale-text">
-      <div class="scale-headline">Thousands of worlds.</div>
-      <div class="scale-sub">Hidden in light.</div>
-      <div class="scale-count" id="scale-count">0 candidates detected</div>
-    </div>
-  </section>
-
-  <!-- ===================== FINAL SCENE: ACTION ===================== -->
-  <section class="scene" id="scene-final">
-    <div class="scene-content centered">
-      <div class="final-headline">Ready to find your planet?</div>
-      <div class="final-sub">Upload your own photometric data and let LumenDip do the rest.</div>
-      <button class="cta-btn" id="cta-btn">
-        <span class="cta-glow"></span>
-        <span class="cta-text">RUN YOUR OWN DETECTION</span>
-      </button>
-      <div class="final-footer">
-        <span>Built with real NASA Kepler data</span>
-        <span class="dot-sep">·</span>
-        <span>Open source on GitHub</span>
-      </div>
-    </div>
-  </section>
-
-  <!-- UPLOAD MODAL -->
-  <div class="modal-overlay" id="modal-overlay">
-    <div class="modal-box">
-      <button class="modal-close" id="modal-close">✕</button>
-      <div class="modal-title">UPLOAD LIGHT CURVE DATA</div>
-      <div class="modal-drop" id="modal-drop">
-        <div class="drop-icon">⬆</div>
-        <div class="drop-text">Drop your .csv or .txt file here</div>
-        <div class="drop-sub">Time-flux columns &nbsp;|&nbsp; NASA format supported</div>
-        <input type="file" id="file-input" accept=".csv,.txt" />
-      </div>
-      <div class="modal-result" id="modal-result"></div>
-    </div>
-  </div>
-
-  <!-- Scripts -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="js/starfield.js"></script>
-  <script src="js/transit.js"></script>
-  <script src="js/lightcurve.js"></script>
-  <script src="js/scenes.js"></script>
-  <script src="js/main.js"></script>
+  <footer class="site-footer"><a class="footer-brand" href="#top">LUMENDIP</a><span>EXOPLANET TRANSIT EXPLORATION</span><span>OPEN SOURCE · MIT LICENSE</span><a href="https://github.com/Rajarshi-labs/LumenDip" target="_blank" rel="noreferrer">GITHUB ↗</a></footer>
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>
