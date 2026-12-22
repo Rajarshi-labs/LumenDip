@@ -115,7 +115,7 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
   const durationsHours = [0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 18, 24].filter((hours) => hours >= minDurationHours * 0.8);
   const searchDurations = durationsHours.length ? durationsHours : [minDurationHours];
   const weights = makeWeights(points, noise, baseline);
-  const bins = 512;
+  const bins = Math.max(128, Math.min(1024, Number(options.bins) || 512));
   const origin = points[0].time;
   const lowFrequency = 1 / maxPeriod;
   const highFrequency = 1 / minPeriod;
@@ -158,6 +158,56 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
   if (best) best.events = countObservedEvents(points, best.period, best.epoch, best.durationDays, noise, baseline, best.depth);
   return { best, trialCount, requestedTrials, gridLimited, durationsHours: searchDurations, frequencyStep };
 }
+function seededRandom(seedValue) {
+  let seed = (Number(seedValue) || 20261222) >>> 0;
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+function estimatePermutationFalseAlarm(points, noise, baseline, options = {}) {
+  const trials = Math.max(0, Math.min(128, Math.floor(Number(options.falseAlarmTrials) || 0)));
+  if (!trials || points.length < 30) return null;
+
+  // Keep this diagnostic computationally bounded and compare real/shuffled
+  // data on precisely the same coarse period/duration grid.
+  const maxPoints = Math.max(300, Math.min(2500, Number(options.falseAlarmMaxPoints) || 2500));
+  const stride = Math.max(1, Math.ceil(points.length / maxPoints));
+  const sample = stride === 1 ? points : points.filter((_, index) => index % stride === 0);
+  if (sample.length < 30) return null;
+
+  const searchOptions = {
+    minPeriodDays: options.minPeriodDays,
+    maxPeriodDays: options.maxPeriodDays,
+    oversample: 4,
+    maxPeriodTrials: 250,
+    bins: 256
+  };
+  const observed = searchBoxLeastSquares(sample, noise, baseline, searchOptions).best;
+  if (!observed || observed.events < 2) return null;
+
+  const shuffledFlux = sample.map((point) => point.normalized);
+  const random = seededRandom(options.falseAlarmSeed);
+  let exceedances = 0;
+  for (let trial = 0; trial < trials; trial += 1) {
+    for (let index = shuffledFlux.length - 1; index > 0; index -= 1) {
+      const swap = Math.floor(random() * (index + 1));
+      [shuffledFlux[index], shuffledFlux[swap]] = [shuffledFlux[swap], shuffledFlux[index]];
+    }
+    const shuffled = sample.map((point, index) => ({ ...point, normalized: shuffledFlux[index] }));
+    const nullBest = searchBoxLeastSquares(shuffled, noise, baseline, searchOptions).best;
+    if (nullBest && nullBest.score >= observed.score) exceedances += 1;
+  }
+  return {
+    probability: (exceedances + 1) / (trials + 1),
+    trials,
+    exceedances,
+    sampleCount: sample.length,
+    resolution: 1 / (trials + 1),
+    method: "Flux-permutation global BLS diagnostic (coarse grid)",
+    limitations: "Permutation breaks time-correlated stellar and instrumental noise; this is not a calibrated false-alarm probability."
+  };
+}
 export function analyzeLightCurve(inputPoints, options = {}) {
   if (!Array.isArray(inputPoints) || inputPoints.length < 10) throw new Error("At least 10 observations are needed for analysis.");
   const validPoints = inputPoints
@@ -193,7 +243,11 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   const depth = hasRepeatedTransit ? best.depth : singleDipDepth;
   const eventCount = hasRepeatedTransit ? best.events : (singleDipDepth > robustNoise * 3 ? 1 : 0);
   const snr = hasRepeatedTransit ? best.score : (depth > 0 ? depth / robustNoise : 0);
-  const candidate = hasRepeatedTransit && snr >= 7.1;
+  const falseAlarm = hasRepeatedTransit
+    ? estimatePermutationFalseAlarm(searchPoints, robustNoise, highMedian, options)
+    : null;
+  const candidate = hasRepeatedTransit && snr >= 7.1 &&
+    (!falseAlarm || falseAlarm.probability <= 0.05);
   const stellarRadiusSolar = Math.max(0.05, Number(options.stellarRadiusSolar) || 1);
   const radiusEarth = depth > 0 ? Math.sqrt(depth) * 109.1 * stellarRadiusSolar : null;
   const gaps = [];
@@ -220,6 +274,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     hasRepeatedTransit,
     candidate,
     status: candidate ? "Promising periodic transit signal — independent vetting required" :
+      hasRepeatedTransit && falseAlarm && falseAlarm.probability > 0.05 ? "Periodic dip found, but the permutation diagnostic is inconclusive" :
       hasRepeatedTransit ? "Repeating transit-like dip found; inspect the signal and window function" :
       eventCount === 1 ? "Single dip only; orbital period cannot be established" :
       "No convincing repeated transit found",
@@ -230,6 +285,13 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     radiusEarth,
     stellarRadiusSolar,
     bestPeriodScore: best ? best.score : null,
+    falseAlarmProbability: falseAlarm?.probability ?? null,
+    falseAlarmTrials: falseAlarm?.trials ?? 0,
+    falseAlarmExceedances: falseAlarm?.exceedances ?? null,
+    falseAlarmResolution: falseAlarm?.resolution ?? null,
+    falseAlarmSampleCount: falseAlarm?.sampleCount ?? null,
+    falseAlarmMethod: falseAlarm?.method ?? null,
+    falseAlarmLimitations: falseAlarm?.limitations ?? null,
     bestDurationHours: best ? best.durationHours : null,
     durationsSearchedHours: search.durationsHours || [],
     frequencyStep: search.frequencyStep || null
