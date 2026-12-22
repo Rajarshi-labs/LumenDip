@@ -1,0 +1,164 @@
+// Minimal, standards-aware FITS binary-table reader for public Kepler/K2/TESS
+// light-curve products. It intentionally supports scalar columns only.
+const BLOCK_SIZE = 2880;
+const CARD_SIZE = 80;
+
+function readHeader(view, start) {
+  const cards = {};
+  let offset = start;
+  let ended = false;
+  while (offset + CARD_SIZE <= view.byteLength) {
+    let text = "";
+    for (let i = 0; i < CARD_SIZE; i += 1) text += String.fromCharCode(view.getUint8(offset + i));
+    offset += CARD_SIZE;
+    const key = text.slice(0, 8).trim();
+    if (key === "END") { ended = true; break; }
+    if (!key || text.slice(8, 10) !== "= ") continue;
+    let raw = text.slice(10);
+    let quoted = false;
+    let valuePart = "";
+    for (let i = 0; i < raw.length; i += 1) {
+      if (raw[i] === "'") quoted = !quoted;
+      if (raw[i] === "/" && !quoted) break;
+      valuePart += raw[i];
+    }
+    const value = valuePart.trim();
+    if (value.startsWith("'")) cards[key] = value.slice(1, value.lastIndexOf("'")).trim();
+    else if (value === "T" || value === "F") cards[key] = value === "T";
+    else if (value) {
+      const numeric = Number(value.replace(/[dD]/g, "E"));
+      cards[key] = Number.isFinite(numeric) ? numeric : value;
+    }
+  }
+  if (!ended) throw new Error("Invalid FITS file: header END card was not found.");
+  return { header: cards, dataOffset: start + Math.ceil((offset - start) / BLOCK_SIZE) * BLOCK_SIZE };
+}
+function scalarFormat(format) {
+  const match = String(format || "").trim().match(/^(\d*)([A-Z])$/);
+  if (!match) throw new Error("Unsupported FITS column format: " + format);
+  const repeat = Number(match[1] || 1);
+  const code = match[2];
+  const widths = { L: 1, B: 1, I: 2, J: 4, K: 8, A: 1, E: 4, D: 8, C: 8, M: 16 };
+  if (!(code in widths) || repeat !== 1 || code === "A" || code === "C" || code === "M") {
+    throw new Error("Unsupported non-scalar FITS column format: " + format);
+  }
+  return { code, bytes: widths[code] };
+}
+function readScalar(view, offset, code) {
+  switch (code) {
+    case "L": return view.getUint8(offset) === 84;
+    case "B": return view.getUint8(offset);
+    case "I": return view.getInt16(offset, false);
+    case "J": return view.getInt32(offset, false);
+    case "K": return Number(view.getBigInt64(offset, false));
+    case "E": return view.getFloat32(offset, false);
+    case "D": return view.getFloat64(offset, false);
+    default: throw new Error("Unsupported FITS scalar type: " + code);
+  }
+}
+function finiteColumn(header, prefix, count) {
+  const columns = [];
+  let byteOffset = 0;
+  for (let index = 1; index <= count; index += 1) {
+    const format = scalarFormat(header["TFORM" + index]);
+    const name = String(header["TTYPE" + index] || "").trim().toUpperCase();
+    columns.push({ name, index, offset: byteOffset, ...format });
+    byteOffset += format.bytes;
+  }
+  return columns;
+}
+function columnByName(columns, names) {
+  for (const name of names) {
+    const match = columns.find((column) => column.name === name);
+    if (match) return match;
+  }
+  return null;
+}
+export function parseFitsLightCurve(buffer, options = {}) {
+  if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < BLOCK_SIZE) {
+    throw new Error("The selected file is not a valid FITS light-curve file.");
+  }
+  const view = new DataView(buffer);
+  let cursor = 0;
+  const primary = readHeader(view, cursor);
+  const primaryHeader = primary.header;
+  let dataOffset = primary.dataOffset;
+  const primaryBytes = Number(primaryHeader.NAXIS || 0) === 0 ? 0 :
+    Number(primaryHeader.BITPIX || 8) / 8 * Object.keys(primaryHeader).filter((key) => /^NAXIS\d+$/.test(key)).reduce((size, key) => size * Number(primaryHeader[key]), 1);
+  cursor = dataOffset + Math.ceil(primaryBytes / BLOCK_SIZE) * BLOCK_SIZE;
+
+  let chosen = null;
+  while (cursor + CARD_SIZE <= view.byteLength) {
+    const parsed = readHeader(view, cursor);
+    const header = parsed.header;
+    const extension = String(header.XTENSION || "").trim().toUpperCase();
+    const naxis1 = Number(header.NAXIS1 || 0);
+    const naxis2 = Number(header.NAXIS2 || 0);
+    const pcount = Number(header.PCOUNT || 0);
+    const fields = Number(header.TFIELDS || 0);
+    const byteLength = naxis1 * naxis2 + pcount;
+    if (extension === "BINTABLE" && naxis1 > 0 && naxis2 > 0 && fields > 0) {
+      const columns = finiteColumn(header, "TTYPE", fields);
+      const time = columnByName(columns, ["TIME"]);
+      const flux = columnByName(columns, ["PDCSAP_FLUX", "SAP_FLUX", "FLUX"]);
+      const error = columnByName(columns, ["PDCSAP_FLUX_ERR", "SAP_FLUX_ERR", "FLUX_ERR"]);
+      const quality = columnByName(columns, ["QUALITY"]);
+      if (time && flux) {
+        chosen = { header, columns, time, flux, error, quality, rowLength: naxis1, rowCount: naxis2, offset: parsed.dataOffset };
+        break;
+      }
+    }
+    cursor = parsed.dataOffset + Math.ceil(byteLength / BLOCK_SIZE) * BLOCK_SIZE;
+    if (cursor <= parsed.dataOffset) break;
+  }
+  if (!chosen) throw new Error("No supported TIME plus PDCSAP_FLUX/SAP_FLUX binary table was found in this FITS file.");
+
+  const meta = chosen.header;
+  const reference = Number(primaryHeader.BJDREFI || meta.BJDREFI || 0) + Number(primaryHeader.BJDREFF || meta.BJDREFF || 0);
+  const timeUnit = String(meta.TIMEUNIT || primaryHeader.TIMEUNIT || "d").toLowerCase();
+  const timeScale = /^(s|sec|second|seconds)$/.test(timeUnit) ? 1 / 86400 :
+    /^(h|hr|hour|hours)$/.test(timeUnit) ? 1 / 24 : 1;
+  const columns = [chosen.time, chosen.flux, chosen.error, chosen.quality].filter(Boolean);
+  const points = [];
+  let rejectedQualityCount = 0;
+  let rejectedInvalidCount = 0;
+  const excludeFlagged = options.excludeFlagged !== false;
+
+  for (let row = 0; row < chosen.rowCount; row += 1) {
+    const base = chosen.offset + row * chosen.rowLength;
+    const timeValue = readScalar(view, base + chosen.time.offset, chosen.time.code);
+    const fluxValue = readScalar(view, base + chosen.flux.offset, chosen.flux.code);
+    const errorValue = chosen.error ? readScalar(view, base + chosen.error.offset, chosen.error.code) : null;
+    const qualityValue = chosen.quality ? readScalar(view, base + chosen.quality.offset, chosen.quality.code) : null;
+    if (!Number.isFinite(timeValue) || !Number.isFinite(fluxValue) || fluxValue === 0) {
+      rejectedInvalidCount += 1; continue;
+    }
+    if (excludeFlagged && qualityValue !== null && qualityValue !== 0) {
+      rejectedQualityCount += 1; continue;
+    }
+    const time = (timeValue * timeScale) + reference;
+    const error = Number.isFinite(errorValue) && errorValue > 0 ? errorValue : null;
+    points.push({ time, flux: fluxValue, error, quality: qualityValue, source: "MAST FITS" });
+  }
+  if (points.length < 10) {
+    throw new Error("FITS file contained fewer than 10 usable observations after quality filtering.");
+  }
+  points.sort((a, b) => a.time - b.time);
+  return {
+    points,
+    metadata: {
+      mission: primaryHeader.TELESCOP || meta.TELESCOP || "Unknown mission",
+      object: primaryHeader.OBJECT || meta.OBJECT || primaryHeader.KEPLERID || primaryHeader.TICID || "Unknown target",
+      fluxColumn: chosen.flux.name,
+      qualityColumnPresent: Boolean(chosen.quality),
+      qualityMode: excludeFlagged ? "QUALITY = 0 only" : "All quality values retained",
+      rejectedQualityCount,
+      rejectedInvalidCount,
+      timeScale: primaryHeader.TIMESYS || meta.TIMESYS || "Unknown",
+      timeUnit: "BJD days",
+      observationStart: points[0].time,
+      observationEnd: points[points.length - 1].time,
+      productName: options.fileName || "MAST FITS product"
+    }
+  };
+}
