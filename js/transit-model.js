@@ -124,12 +124,13 @@ export function occultedFluxFraction(separation, radiusRatio, u1 = 0.3, u2 = 0.2
 function projectedSeparation(time, parameters) {
   const { period, epoch, impactParameter, scaledSemiMajorAxis } = parameters;
   const cosInclination = impactParameter / scaledSemiMajorAxis;
-  const sinInclination = Math.sqrt(Math.max(0, 1 - cosInclination * cosInclination));
   const phase = 2 * Math.PI * (((time - epoch) / period + 0.5) % 1 - 0.5);
   const sinPhase = Math.sin(phase);
   const cosPhase = Math.cos(phase);
+  // For circular motion, z² = (a/R*)² [sin²(phase) + cos²(i) cos²(phase)].
+  // cos(i)=b/(a/R*) for the impact parameter at mid-transit.
   return scaledSemiMajorAxis * Math.sqrt(
-    sinPhase * sinPhase + sinInclination * sinInclination * cosPhase * cosPhase
+    sinPhase * sinPhase + cosInclination * cosInclination * cosPhase * cosPhase
   );
 }
 
