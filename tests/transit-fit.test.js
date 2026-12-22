@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { fitTransitModel } from "../js/transit-fit.js";
 import { transitLightCurve } from "../js/transit-model.js";
 import { median } from "../js/statistics.js";
+import { analyzeLightCurve } from "../js/analysis.js";
 
 function seededNoise(count, amplitude = 0.00025, seed = 321) {
   let state = seed >>> 0;
@@ -103,4 +104,33 @@ test("transit fitter preserves nonzero flux errors and returns finite model resi
     Number.isFinite(point.modelFlux) &&
     Number.isFinite(point.residual)
   ));
+});
+
+test("analysis exposes the physical fit only when explicitly requested and never changes BLS screening", () => {
+  const fixture = makeInjectedFitFixture();
+  const result = analyzeLightCurve(fixture.points, {
+    minPeriodDays: 2.65,
+    maxPeriodDays: 2.85,
+    maxPeriodTrials: 2400,
+    fitTransitModel: true,
+    exposureDurationDays: 0.02,
+    exposureSubsamples: 7,
+    bootstrapTrialsPerBlock: 0,
+    limbDarkeningU1: fixture.truth.limbDarkeningU1,
+    limbDarkeningU2: fixture.truth.limbDarkeningU2
+  });
+  assert.ok(result.periodDays);
+  assert.ok(result.physicalFit);
+  assert.equal(result.physicalFit.periodHeldFixed, true);
+  assert.equal(result.physicalFit.periodDays, result.periodDays);
+  assert.equal(result.physicalFitError, null);
+  assert.equal(result.candidate, false,
+    "the model fit does not bypass the independent block-bootstrap candidate safeguard");
+  const withoutFit = analyzeLightCurve(fixture.points, {
+    minPeriodDays: 2.65,
+    maxPeriodDays: 2.85,
+    maxPeriodTrials: 2400,
+    bootstrapTrialsPerBlock: 0
+  });
+  assert.equal(withoutFit.physicalFit, null);
 });
