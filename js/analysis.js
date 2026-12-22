@@ -220,15 +220,15 @@ function movingBlockResidualSample(residuals, segments, blockLength, random) {
   return output;
 }
 
-function estimateBlockBootstrapFalseAlarm(points, noise, baseline, options = {}) {
-  const trials = Math.max(0, Math.min(64, Math.floor(Number(options.falseAlarmTrials) || 0)));
+function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}) {
+  const trials = Math.max(0, Math.min(64, Math.floor(Number(options.bootstrapTrialsPerBlock) || 0)));
   if (!trials || points.length < 60) return null;
 
   // The bootstrap removes the fitted box from the data, then resamples contiguous
   // residual blocks within observing segments. This keeps short-timescale
   // correlation better than shuffling individual cadences, although it is not
   // a calibrated survey false-alarm probability.
-  const maxPoints = Math.max(300, Math.min(1800, Number(options.falseAlarmMaxPoints) || 1800));
+  const maxPoints = Math.max(300, Math.min(1800, Number(options.bootstrapMaxPoints) || 1800));
   const stride = Math.max(1, Math.ceil(points.length / maxPoints));
   const sample = stride === 1 ? points : points.filter((_, index) => index % stride === 0);
   if (sample.length < 60) return null;
@@ -251,7 +251,7 @@ function estimateBlockBootstrapFalseAlarm(points, noise, baseline, options = {})
   });
   const segments = contiguousIndexSegments(sample);
   const blockLengths = [6, 12, 24];
-  const random = seededRandom(options.falseAlarmSeed);
+  const random = seededRandom(options.bootstrapSeed);
   const blockResults = [];
 
   for (const requestedLength of blockLengths) {
@@ -270,17 +270,17 @@ function estimateBlockBootstrapFalseAlarm(points, noise, baseline, options = {})
       blockLengthObservations: blockLength,
       exceedances,
       trials,
-      probability: (exceedances + 1) / (trials + 1),
+      exceedanceRate: (exceedances + 1) / (trials + 1),
       resolution: 1 / (trials + 1)
     });
   }
   const worst = blockResults.reduce((current, item) =>
-    !current || item.probability > current.probability ? item : current, null);
+    !current || item.exceedanceRate > current.exceedanceRate ? item : current, null);
   return {
-    probability: worst.probability,
-    trials,
-    exceedances: worst.exceedances,
-    totalTrials: trials * blockLengths.length,
+    exceedanceRate: worst.exceedanceRate,
+    surrogatesPerBlockLength: trials,
+    worstScaleExceedances: worst.exceedances,
+    totalSurrogates: trials * blockLengths.length,
     sampleCount: sample.length,
     resolution: worst.resolution,
     blockLengths,
@@ -389,14 +389,14 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   const binaryDiagnostics = hasRepeatedTransit
     ? assessEclipsingBinarySignatures(points, best, robustNoise, highMedian)
     : { flags: [], oddEvenDepthSigma: null, secondaryDepth: null, secondaryDepthSigma: null };
-  const falseAlarm = hasRepeatedTransit
+  const nullDiagnostic = hasRepeatedTransit
     ? estimateBlockBootstrapFalseAlarm(searchPoints, robustNoise, highMedian, options)
     : null;
   // Do not promote a signal when the red-noise diagnostic was skipped or
   // could not be estimated. Missing significance evidence is not a pass.
   const candidate = hasRepeatedTransit && snr >= 7.1 &&
     binaryDiagnostics.flags.length === 0 &&
-    Boolean(falseAlarm) && falseAlarm.probability <= 0.05;
+    Boolean(nullDiagnostic) && nullDiagnostic.exceedanceRate <= 0.05;
   const stellarRadiusSolar = Math.max(0.05, Number(options.stellarRadiusSolar) || 1);
   const radiusEarth = depth > 0 ? Math.sqrt(depth) * 109.1 * stellarRadiusSolar : null;
   const gaps = [];
@@ -425,7 +425,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     status: binaryDiagnostics.flags.includes("ODD_EVEN_DEPTH_MISMATCH") || binaryDiagnostics.flags.includes("SECONDARY_ECLIPSE")
       ? "Possible eclipsing-binary signature — do not treat as a planet candidate" :
       candidate ? "Promising periodic transit signal — independent vetting required" :
-      hasRepeatedTransit && falseAlarm && falseAlarm.probability > 0.05 ? "Periodic dip found, but the red-noise block-bootstrap diagnostic is inconclusive" :
+      hasRepeatedTransit && nullDiagnostic && nullDiagnostic.exceedanceRate > 0.05 ? "Periodic dip found, but the red-noise block-bootstrap diagnostic is inconclusive" :
       hasRepeatedTransit ? "Repeating transit-like dip found; inspect the signal and window function" :
       eventCount === 1 ? "Single dip only; orbital period cannot be established" :
       "No convincing repeated transit found",
@@ -436,16 +436,16 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     radiusEarth,
     stellarRadiusSolar,
     bestPeriodScore: best ? best.score : null,
-    falseAlarmProbability: falseAlarm?.probability ?? null,
-    falseAlarmTrials: falseAlarm?.trials ?? 0,
-    falseAlarmExceedances: falseAlarm?.exceedances ?? null,
-    falseAlarmResolution: falseAlarm?.resolution ?? null,
-    falseAlarmSampleCount: falseAlarm?.sampleCount ?? null,
-    falseAlarmMethod: falseAlarm?.method ?? null,
-    falseAlarmLimitations: falseAlarm?.limitations ?? null,
-    falseAlarmTotalTrials: falseAlarm?.totalTrials ?? 0,
-    falseAlarmBlockLengths: falseAlarm?.blockLengths ?? [],
-    falseAlarmBlockResults: falseAlarm?.blockResults ?? [],
+    bootstrapExceedanceRate: nullDiagnostic?.exceedanceRate ?? null,
+    bootstrapSurrogatesPerBlock: nullDiagnostic?.surrogatesPerBlockLength ?? 0,
+    bootstrapWorstScaleExceedances: nullDiagnostic?.worstScaleExceedances ?? null,
+    bootstrapResolution: nullDiagnostic?.resolution ?? null,
+    bootstrapSampleCount: nullDiagnostic?.sampleCount ?? null,
+    bootstrapMethod: nullDiagnostic?.method ?? null,
+    bootstrapLimitations: nullDiagnostic?.limitations ?? null,
+    bootstrapTotalSurrogates: nullDiagnostic?.totalSurrogates ?? 0,
+    bootstrapBlockLengths: nullDiagnostic?.blockLengths ?? [],
+    bootstrapBlockResults: nullDiagnostic?.blockResults ?? [],
     eclipsingBinaryFlags: binaryDiagnostics.flags,
     oddEvenDepthSigma: binaryDiagnostics.oddEvenDepthSigma,
     evenTransitDepth: binaryDiagnostics.evenDepth ?? null,
