@@ -23,13 +23,13 @@ function render() {
   $("events").textContent = a ? String(a.eventCount) : "—";
   $("result-title").textContent = a ? a.status : "Waiting for observations";
   $("result-detail").textContent = a
-    ? (a.candidate
+    ? ((a.searchWasSampled ? "Period search used " + a.searchPointCount.toLocaleString() + " evenly spaced observations for browser performance. " : "") + (a.candidate
       ? "The periodic box-search signal passes a 7.1σ screening heuristic. This is a candidate, not a confirmed planet."
       : a.hasRepeatedTransit
         ? "A repeating dip was found, but its signal-to-noise is below the screening threshold. Inspect the data and observing window."
         : a.eventCount === 1
           ? "One possible dip is visible. A single event cannot establish an orbital period; more observations are required."
-          : "No robust repeated transit was identified in this dataset.")
+          : "No robust repeated transit was identified in this dataset."))
     : "Load a time/flux dataset to calculate transit metrics.";
   $("result-card").dataset.state = a ? (a.candidate ? "candidate" : "review") : "empty";
   drawLightCurve($("light-curve"), a ? a.points : [], state.mode);
