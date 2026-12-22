@@ -38,7 +38,7 @@ export function drawLightCurve(canvas, points, mode = "raw") {
     return;
   }
   const values = points.map((p) => mode === "normalized" ? (p.normalized ?? p.flux) : p.flux);
-  const min = Math.min(...values), max = Math.max(...values);
+  const min = values.reduce((a, b) => Math.min(a, b), Infinity), max = values.reduce((a, b) => Math.max(a, b), -Infinity);
   const padding = Math.max((max - min) * .15, Math.abs(max) * .0005, 1e-7);
   const yMin = min - padding, yMax = max + padding;
   grid(ctx, width, height, left, top, right, bottom, yMin, yMax, mode === "normalized" ? "NORMALIZED FLUX" : "RAW FLUX");
