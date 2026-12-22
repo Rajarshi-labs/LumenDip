@@ -35,7 +35,7 @@ function gaussLegendre(order) {
   return { nodes, weights };
 }
 
-const QUADRATURE_ORDER = 32;
+const QUADRATURE_ORDER = 64;
 const QUADRATURE = gaussLegendre(QUADRATURE_ORDER);
 
 export function validateTransitParameters(parameters) {
@@ -133,10 +133,7 @@ function projectedSeparation(time, parameters) {
   );
 }
 
-export function transitFluxAtTime(time, inputParameters) {
-  const parameters = validateTransitParameters(inputParameters);
-  const observationTime = Number(time);
-  if (!Number.isFinite(observationTime)) throw new Error("Observation time must be finite.");
+function transitFluxAtValidatedTime(observationTime, parameters) {
   const separation = projectedSeparation(observationTime, parameters);
   return 1 - occultedFluxFraction(
     separation,
@@ -144,6 +141,13 @@ export function transitFluxAtTime(time, inputParameters) {
     parameters.u1,
     parameters.u2
   );
+}
+
+export function transitFluxAtTime(time, inputParameters) {
+  const parameters = validateTransitParameters(inputParameters);
+  const observationTime = Number(time);
+  if (!Number.isFinite(observationTime)) throw new Error("Observation time must be finite.");
+  return transitFluxAtValidatedTime(observationTime, parameters);
 }
 
 export function transitLightCurve(times, inputParameters, options = {}) {
@@ -155,11 +159,11 @@ export function transitLightCurve(times, inputParameters, options = {}) {
   return Array.from(times, (value) => {
     const time = Number(value);
     if (!Number.isFinite(time)) throw new Error("Observation times must be finite.");
-    if (subsamples === 1) return transitFluxAtTime(time, parameters);
+    if (subsamples === 1) return transitFluxAtValidatedTime(time, parameters);
     let sum = 0;
     for (let sample = 0; sample < subsamples; sample += 1) {
       const offset = ((sample + 0.5) / subsamples - 0.5) * exposureDays;
-      sum += transitFluxAtTime(time + offset, parameters);
+      sum += transitFluxAtValidatedTime(time + offset, parameters);
     }
     return sum / subsamples;
   });
