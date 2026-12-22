@@ -20,7 +20,17 @@ function getWorker() {
   if (typeof Worker === "undefined") return null;
   try {
     state.worker = new Worker(new URL("./analysis-worker.js", import.meta.url), { type: "module" });
-    state.worker.addEventListener("error", () => {
+    state.worker.addEventListener("message", (event) => {
+      const pending = state.workerRequests.get(event.data?.id);
+      if (!pending) return;
+      state.workerRequests.delete(event.data.id);
+      if (event.data.error) pending.reject(new Error(event.data.error));
+      else pending.resolve(event.data.result);
+    });
+    state.worker.addEventListener("error", (event) => {
+      const reason = new Error(event.message || "Analysis worker crashed.");
+      for (const pending of state.workerRequests.values()) pending.reject(reason);
+      state.workerRequests.clear();
       state.worker?.terminate();
       state.worker = null;
     });
@@ -31,15 +41,9 @@ function getWorker() {
 }
 function runAnalysis(points, options, id) {
   const worker = getWorker();
-  if (!worker) return Promise.resolve(analyzeLightCurve(points, options));
+  if (!worker) return Promise.resolve().then(() => analyzeLightCurve(points, options));
   return new Promise((resolve, reject) => {
-    const onMessage = (event) => {
-      if (event.data?.id !== id) return;
-      worker.removeEventListener("message", onMessage);
-      if (event.data.error) reject(new Error(event.data.error));
-      else resolve(event.data.result);
-    };
-    worker.addEventListener("message", onMessage);
+    state.workerRequests.set(id, { resolve, reject });
     worker.postMessage({ id, points, options });
   });
 }
@@ -61,6 +65,10 @@ function render() {
   if (a?.rejectedQualityCount) notes.push(a.rejectedQualityCount.toLocaleString() + " flagged points excluded.");
   if (a?.searchWasSampled) notes.push("Period search used a uniform " + a.searchPointCount.toLocaleString() + "-point sample.");
   if (a?.periodGridLimited) notes.push("Period grid was capped at " + a.periodTrialCount.toLocaleString() + " trials; refine the period range for more precision.");
+  if (a?.falseAlarmProbability !== null && a?.falseAlarmProbability !== undefined) {
+    const percent = (a.falseAlarmProbability * 100).toFixed(1);
+    notes.push("Coarse permutation diagnostic: " + percent + "% (" + a.falseAlarmExceedances + "/" + a.falseAlarmTrials + " shuffled curves at or above the observed peak; resolution " + (a.falseAlarmResolution * 100).toFixed(1) + "%). This test breaks time-correlated noise and is not a calibrated false-alarm probability.");
+  }
   if (a) notes.push(a.hasRepeatedTransit
     ? "Repeated box-shaped dips were found. The reported statistic is a BLS depth SNR, not a calibrated false-alarm probability."
     : a.eventCount === 1
@@ -97,7 +105,9 @@ async function analyze(points, fileName, metadata = null) {
       maxPeriodDays: maxPeriod,
       excludeFlagged: $("exclude-flagged").checked,
       maxPeriodTrials: 3500,
-      oversample: 5
+      oversample: 5,
+      falseAlarmTrials: 48,
+      falseAlarmSeed: 20261222
     }, analysisId);
     if (analysisId !== state.analysisId) return;
     state.analysis = result;
@@ -181,19 +191,32 @@ function renderArchiveReference(reference) {
     return;
   }
   card.hidden = false;
+  const label = document.createElement("div");
+  label.className = "mast-result-note";
+  label.textContent = reference.label || "NASA Exoplanet Archive cross-check";
+  content.appendChild(label);
   for (const row of reference.rows.slice(0, 8)) {
     const entry = document.createElement("div");
     entry.className = "reference-result";
+    const isKepler = row.kepoi_name !== undefined;
     const title = document.createElement("strong");
-    title.textContent = "TOI " + row.toi + " · " + (row.tfopwg_disp || "Disposition unavailable");
+    title.textContent = (isKepler ? row.kepoi_name : "TOI " + row.toi) + " · " +
+      (row.koi_disposition || row.tfopwg_disp || "Disposition unavailable");
     const detail = document.createElement("small");
-    detail.textContent = [
-      row.pl_orbper ? "Archive period " + number(Number(row.pl_orbper), 5) + " d" : "",
-      row.pl_trandurh ? "duration " + number(Number(row.pl_trandurh), 2) + " h" : "",
-      row.pl_trandep ? "depth " + number(Number(row.pl_trandep), 0) + " ppm" : "",
-      row.pl_rade ? "radius " + number(Number(row.pl_rade), 2) + " R⊕" : "",
-      row.st_rad ? "star " + number(Number(row.st_rad), 2) + " R☉" : ""
-    ].filter(Boolean).join(" · ") || "No numeric transit parameters supplied.";
+    detail.textContent = isKepler
+      ? [
+          row.koi_period ? "period " + number(Number(row.koi_period), 5) + " d" : "",
+          row.koi_duration ? "duration " + number(Number(row.koi_duration), 2) + " h" : "",
+          row.koi_depth ? "depth " + number(Number(row.koi_depth), 0) + " ppm" : "",
+          row.koi_prad ? "radius " + number(Number(row.koi_prad), 2) + " R⊕" : ""
+        ].filter(Boolean).join(" · ") || "No numeric transit parameters supplied."
+      : [
+          row.pl_orbper ? "period " + number(Number(row.pl_orbper), 5) + " d" : "",
+          row.pl_trandurh ? "duration " + number(Number(row.pl_trandurh), 2) + " h" : "",
+          row.pl_trandep ? "depth " + number(Number(row.pl_trandep), 0) + " ppm" : "",
+          row.pl_rade ? "radius " + number(Number(row.pl_rade), 2) + " R⊕" : "",
+          row.st_rad ? "star " + number(Number(row.st_rad), 2) + " R☉" : ""
+        ].filter(Boolean).join(" · ") || "No numeric transit parameters supplied.";
     entry.append(title, detail);
     content.appendChild(entry);
   }
