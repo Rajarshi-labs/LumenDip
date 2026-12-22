@@ -66,7 +66,7 @@ test("manual CSV upload updates the dataset metrics", async ({ page }) => {
   });
   await expect(page.locator("#dataset-name")).toHaveText("manual-lightcurve.csv");
   await expect(page.locator("#point-count")).toHaveText("80");
-  await expect(page.locator("#status")).toContainText("Analysed 80 observations");
+  await expect(page.locator("#status")).toContainText("Analysed 80 usable observations");
 });
 
 test("NASA search cross-checks a KIC and imports a quality-filtered FITS product", async ({ page }) => {
