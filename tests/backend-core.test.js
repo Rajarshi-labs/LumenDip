@@ -1,3 +1,4 @@
+import { parseLightCurve } from "../js/parser.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { analyzeLightCurve } from "../js/analysis.js";
@@ -114,4 +115,17 @@ test("quality bitmasks are OR-combined instead of numerically maximized", () => 
   const prepared = prepareLightCurve(points, { excludeFlagged: false });
   assert.equal(prepared.points.find((point) => point.time === 2).quality, 5);
   assert.equal(prepared.duplicateCount, 2);
+});
+
+test("text parser rejects blank timestamps instead of coercing them to zero", () => {
+  const rows = ["time,flux,flux_err,quality"];
+  for (let index = 0; index < 12; index += 1) {
+    rows.push(index === 4 ? ",1.002,0.001," : `${index},1.000,0.001,`);
+  }
+  const points = parseLightCurve(rows.join("\n"));
+  assert.equal(points.length, 11);
+  assert.equal(points.some((point) => point.time === 0), true);
+  assert.equal(points.some((point) => point.time === 4), false);
+  assert.ok(points.every((point) => point.quality === null),
+    "blank quality cells are unknown, not a zero/clean bitmask");
 });
