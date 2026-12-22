@@ -12,11 +12,13 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 - Imports uncompressed FITS binary-table products with scalar TIME, PDCSAP_FLUX (preferred) or SAP_FLUX columns, optional flux errors and QUALITY / SAP_QUALITY.
 - Sorts time samples and combines duplicate timestamps using inverse-variance weighting where errors are available.
 - Excludes non-zero NASA QUALITY values by default; the UI can retain flagged observations for comparison.
-- Estimates a robust reference flux and high-side scatter.
-- Performs a weighted, phase-binned BLS-style box search over trial periods and transit durations, followed by local frequency-peak refinement.
+- Normalizes flux and estimates photometric noise with a full-sample Gaussian-scaled MAD, using quoted flux uncertainties as a floor.
+- Performs a weighted, phase-binned BLS-style box search using a duration/baseline-squared frequency-grid heuristic, then refines multiple separated local peaks.
 - Requires at least two distinct observed transit events before reporting an orbital period.
 - Displays transit depth, normalized-error-weighted uncertainty, a BLS depth-SNR ranking statistic, estimated period, epoch, duration, approximate planet radius, repeated events, odd/even depth consistency and secondary-eclipse warnings.
 - Folds the observations around the returned period for visual inspection.
+- Offers opt-in gap-aware running-median detrending with a mask for a known transit ephemeris.
+- Offers opt-in physical transit-shape fitting using a quadratic limb-darkened, circular-orbit model and finite-exposure integration. This fit holds the BLS period fixed and reports convergence plus conditional local-linear errors only when the covariance is identifiable.
 - Runs analysis in a browser Web Worker so the interface remains responsive during the search.
 
 ### NASA archive integration
@@ -111,7 +113,15 @@ The browser implementation is not a drop-in replacement for Astropy's BoxLeastSq
 
 ### Radius estimate
 
-For a small, opaque, fully superimposed planet in a simple transit geometry, Rp/Rstar is approximately the square root of transit depth. LumenDip multiplies this ratio by the user-supplied stellar radius. The estimate ignores limb darkening, impact parameter, dilution/blending, grazing geometry, stellar-radius uncertainty and eccentricity effects. The default stellar radius is only a placeholder assumption. Do not interpret the planet-radius result without a reliable stellar characterization and a transit-shape fit.
+For a small, opaque, fully superimposed planet in a simple transit geometry, Rp/Rstar is approximately the square root of transit depth. LumenDip multiplies this ratio by the user-supplied stellar radius. This quick estimate ignores limb darkening, impact parameter, dilution/blending, grazing geometry, stellar-radius uncertainty and eccentricity effects. The default stellar radius is only a placeholder assumption.
+
+### Physical transit-shape fit
+
+The browser analysis API can run an opt-in fit with `fitTransitModel: true`. The fit uses a numerical quadratic-limb-darkened stellar disk model, circular orbital geometry and optional finite-exposure averaging. It optimizes the transit epoch, planet/star radius ratio, impact parameter, scaled semi-major axis and a small baseline offset with bounded Nelder–Mead optimization. The orbital period remains fixed to the BLS result; it is not jointly re-estimated.
+
+The fit reports optimizer convergence and weighted residual diagnostics. A local weighted-Jacobian covariance is reported only when the optimizer converges and the resulting errors remain within the physical parameter domains. These are **conditional local-linear errors**, not posterior intervals. They hold fixed the BLS period, adopted limb-darkening coefficients, circular-orbit assumption, selected transit windows and per-point noise model. They do not include correlated stellar/instrumental noise, eccentricity, dilution, stellar-parameter uncertainty or the uncertainty in the period itself.
+
+The physical fit does not override the BLS candidate-screening safeguards and is not a planet-confirmation step.
 
 ### Archive dispositions
 
