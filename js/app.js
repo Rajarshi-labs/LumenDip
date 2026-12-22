@@ -8,7 +8,7 @@ import { searchMastLightCurves, getMastLightCurveProducts, downloadMastProduct, 
 const $ = (id) => document.getElementById(id);
 const state = {
   points: [], analysis: null, mode: "normalized", fileName: "No dataset loaded",
-  metadata: null, analysisId: 0, loadId: 0, mastAbort: null
+  metadata: null, analysisId: 0, loadId: 0, searchId: 0, mastAbort: null, importAbort: null
 };
 const number = (value, digits = 2) => Number.isFinite(value) ? value.toFixed(digits) : "—";
 function setStatus(message, kind = "info") {
@@ -19,6 +19,14 @@ function setStatus(message, kind = "info") {
 const analysisClient = new AnalysisWorkerClient();
 function runAnalysis(points, options) {
   return analysisClient.run(points, options);
+}
+function beginDatasetLoad(reason = "Superseded by a newer dataset request.") {
+  state.loadId += 1;
+  state.analysisId += 1;
+  analysisClient.cancel(reason);
+  state.importAbort?.abort();
+  state.importAbort = null;
+  return state.loadId;
 }
 
 function render() {
@@ -128,20 +136,30 @@ async function loadFile(file) {
   const allowed = ["csv", "txt", "tsv", "dat", "fits", "fit"];
   if (!allowed.includes(extension)) return setStatus("Use CSV, TSV, TXT, DAT or uncompressed FITS files.", "error");
   if (file.size > 100 * 1024 * 1024) return setStatus("File exceeds the 100 MB browser-analysis limit.", "error");
+  const loadId = beginDatasetLoad();
   setStatus("Reading " + file.name + "…");
   try {
     if (extension === "fits" || extension === "fit") {
-      const parsed = parseFitsLightCurve(await file.arrayBuffer(), { excludeFlagged: false, fileName: file.name });
+      const buffer = await file.arrayBuffer();
+      if (loadId !== state.loadId) return;
+      const parsed = parseFitsLightCurve(buffer, { excludeFlagged: false, fileName: file.name });
+      if (loadId !== state.loadId) return;
       await analyze(parsed.points, file.name, parsed.metadata);
       return;
     }
-    const points = parseLightCurve(await file.text());
+    const text = await file.text();
+    if (loadId !== state.loadId) return;
+    const points = parseLightCurve(text);
+    if (loadId !== state.loadId) return;
     await analyze(points, file.name);
   } catch (error) {
-    setStatus(error.message || "Could not read this dataset.", "error");
+    if (loadId === state.loadId && error.name !== "AbortError") {
+      setStatus(error.message || "Could not read this dataset.", "error");
+    }
   }
 }
 function makeDemo() {
+  beginDatasetLoad();
   const points = [];
   const period = 3.4, epoch = 1.7, depth = 0.038, duration = 0.14;
   let seed = 42;
@@ -162,6 +180,7 @@ function makeDemo() {
   analyze(points, "LumenDip simulated demo (not NASA data)", { mission: "Synthetic test data", fluxColumn: "SIMULATED_FLUX" }).catch(() => {});
 }
 async function loadRealBenchmark(config) {
+  const loadId = beginDatasetLoad();
   const button = $(config.buttonId);
   button.disabled = true;
   setStatus("Loading the bundled public " + config.target + " FITS benchmark…");
@@ -172,8 +191,11 @@ async function loadRealBenchmark(config) {
     $("mast-target").value = config.catalogId;
     const fixtureUrl = new URL(config.fixturePath, import.meta.url);
     const response = await fetch(fixtureUrl, { credentials: "same-origin", cache: "no-cache" });
+    if (loadId !== state.loadId) return;
     if (!response.ok) throw new Error("Could not load the bundled " + config.target + " benchmark (HTTP " + response.status + ").");
-    const parsed = parseFitsLightCurve(await response.arrayBuffer(), {
+    const buffer = await response.arrayBuffer();
+    if (loadId !== state.loadId) return;
+    const parsed = parseFitsLightCurve(buffer, {
       excludeFlagged: false,
       fileName: config.productName
     });
@@ -189,7 +211,9 @@ async function loadRealBenchmark(config) {
     };
     await analyze(parsed.points, config.displayName, metadata);
   } catch (error) {
-    setStatus(error.message || "Could not load the " + config.target + " benchmark.", "error");
+    if (loadId === state.loadId && error.name !== "AbortError") {
+      setStatus(error.message || "Could not load the " + config.target + " benchmark.", "error");
+    }
   } finally {
     button.disabled = false;
   }
@@ -286,29 +310,38 @@ function renderArchiveReference(reference) {
   }
 }
 async function chooseMastObservation(observation, button) {
+  const loadId = beginDatasetLoad("Superseded by another dataset request.");
+  const importAbort = new AbortController();
+  state.importAbort = importAbort;
   const buttons = $("mast-results").querySelectorAll("button");
   buttons.forEach((item) => { item.disabled = true; });
   button.classList.add("loading");
   setStatus("Looking up FITS light-curve products in MAST…");
   try {
-    const products = await getMastLightCurveProducts(observation, state.mastAbort?.signal);
+    const products = await getMastLightCurveProducts(observation, importAbort.signal);
     const product = products[0];
     setStatus("Downloading " + product.productFilename + " from MAST…");
-    const buffer = await downloadMastProduct(product, state.mastAbort?.signal);
+    const buffer = await downloadMastProduct(product, importAbort.signal);
     const parsed = parseFitsLightCurve(buffer, { excludeFlagged: false, fileName: product.productFilename });
     const metadata = { ...parsed.metadata, mission: observation.obs_collection || parsed.metadata.mission, target: observation.target_name, archive: "MAST" };
     await analyze(parsed.points, product.productFilename, metadata);
   } catch (error) {
-    setStatus(error.message || "Could not import the selected MAST observation.", "error");
+    if (loadId === state.loadId && error.name !== "AbortError") {
+      setStatus(error.message || "Could not import the selected MAST observation.", "error");
+    }
   } finally {
     buttons.forEach((item) => { item.disabled = false; });
     button.classList.remove("loading");
+    if (state.importAbort === importAbort) state.importAbort = null;
   }
 }
 async function searchNASA() {
   const target = $("mast-target").value.trim();
   if (!target) return setStatus("Enter a target name, KIC ID or TIC ID first.", "warning");
+  const searchId = ++state.searchId;
   state.mastAbort?.abort();
+  state.importAbort?.abort();
+  state.importAbort = null;
   state.mastAbort = new AbortController();
   $("mast-results").replaceChildren();
   $("archive-reference").hidden = true;
@@ -321,6 +354,7 @@ async function searchNASA() {
     searchMastLightCurves(target, mission, state.mastAbort.signal),
     searchExoplanetArchive(target, state.mastAbort.signal)
   ]);
+  if (searchId !== state.searchId) return;
   if (mastResult.status === "fulfilled") {
     renderMastResults(mastResult.value);
     setStatus("MAST returned " + mastResult.value.length + " possible observations. Select one to import FITS data.", "success");
