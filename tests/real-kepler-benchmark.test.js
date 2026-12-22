@@ -60,7 +60,13 @@ test("real Kepler-10 Q6 FITS: verifies provenance, QUALITY filtering and recover
     periodErrorMinutes: Number(periodErrorMinutes.toFixed(2)),
     durationHours: Number(result.durationHours.toFixed(2)),
     eventCount: result.eventCount,
-    depthPpm: Math.round(result.depthPpm),
-    blsScore: Number(result.bestPeriodScore.toFixed(2))
+    depthPpm: Number(result.depthPpm.toFixed(2)),
+    noisePpm: Number(result.noisePpm.toFixed(2)),
+    depthUncertaintyPpm: Number((result.depthUncertainty * 1e6).toFixed(2)),
+    signalToNoise: Number(result.snr.toPrecision(5)),
+    blsScore: Number(result.bestPeriodScore.toPrecision(5)),
+    frequencyStepPerDay: Number(result.frequencyStep.toPrecision(5)),
+    periodTrials: result.periodTrialCount,
+    gridLimited: result.periodGridLimited
   }));
 });
