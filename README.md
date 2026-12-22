@@ -175,7 +175,7 @@ The following components are present as research-prototyping tools, but require 
 - [MAST Gaia DR3 field descriptions](https://mast.stsci.edu/api/v0/_gaiafields.html)
 - [MAST API request examples](https://mast.stsci.edu/api/v0/pyex.html)
 - [NASA Exoplanet Archive TAP guide](https://exoplanetarchive.ipac.caltech.edu/docs/TAP/usingTAP.html)
-- [NASA Exoplanet Archive System Aliases lookup](https://exoplanetarchive.ipac.caltech.edu/docs/ExoplanetArchiveAliases.pdf)
+- [NASA Exoplanet Archive System Aliases lookup](https://exoplanetarchive.ipac.caltech.edu/docs/sysaliases.html)
 - [NASA Planetary Systems / PSCompPars column definitions](https://exoplanetarchive.ipac.caltech.edu/docs/API_TD_columns.html)
 - [Kepler Objects of Interest table columns](https://exoplanetarchive.ipac.caltech.edu/docs/API_kepcandidate_columns.html)
 - [Kepler KOI activity table purpose and releases](https://exoplanetarchive.ipac.caltech.edu/docs/PurposeOfKOITable.html)
