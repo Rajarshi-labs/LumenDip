@@ -83,6 +83,20 @@ test("bundled Kepler-8 real-data benchmark loads and recovers its published peri
   await expect(page.locator("#status")).toContainText("Analysed 1,452 usable observations");
 });
  
+test("a newer dataset request supersedes an in-flight real-data benchmark", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /LOAD REAL KEPLER-10 DATA/ }).click();
+  await page.getByRole("button", { name: /LOAD REAL KEPLER-8 DATA/ }).click();
+  await expect(page.locator("#dataset-name")).toHaveText("Kepler-8 Q1 · public MAST PDCSAP FITS");
+  await expect(page.locator("#point-count")).toHaveText("1,452", { timeout: 15_000 });
+  const recoveredPeriodText = await page.locator("#period").textContent();
+  const recoveredPeriodDays = Number(String(recoveredPeriodText).replace(" d", ""));
+  expect(Number.isFinite(recoveredPeriodDays)).toBe(true);
+  expect(Math.abs(recoveredPeriodDays - 3.522498429) * 24 * 60).toBeLessThan(5);
+  await expect(page.locator("#result-detail")).toContainText(/Kepler-8 b/);
+  await expect(page.locator("#result-detail")).not.toContainText(/Kepler-10 b/);
+});
+
 test("manual CSV upload updates the dataset metrics", async ({ page }) => {
   await page.goto("/");
   const lines = ["time,relative_flux,flux_error"];
