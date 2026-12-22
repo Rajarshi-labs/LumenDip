@@ -21,6 +21,23 @@ function validateCoordinates(ra, dec) {
   };
 }
 
+function assertTrustedTessCutResponse(response) {
+  if (!response?.url) return;
+  let finalUrl;
+  try {
+    finalUrl = new URL(response.url);
+  } catch {
+    throw new Error("MAST TESSCut returned an invalid final response URL.");
+  }
+  const allowedOrigins = new Set([
+    new URL(TESSCUT_BASE).origin,
+    "https://stpubdata.s3.amazonaws.com"
+  ]);
+  if (finalUrl.protocol !== "https:" || !allowedOrigins.has(finalUrl.origin)) {
+    throw new Error("MAST TESSCut redirected outside the trusted MAST/STScI origins to " + finalUrl.origin + ".");
+  }
+}
+
 function timeoutError(timeoutMs) {
   return new DOMException("TESSCut request timed out after " + timeoutMs + " ms.", "TimeoutError");
 }
@@ -287,10 +304,11 @@ export async function searchTessCutSectors(ra, dec, signal, options = {}) {
     const response = await fetch(url, {
       method: "GET",
       credentials: "omit",
-      redirect: "error",
+      redirect: "follow",
       headers: { Accept: "application/json" },
       signal: requestSignal
     });
+    assertTrustedTessCutResponse(response);
     if (!response.ok) throw new Error("MAST TESSCut sector search failed (HTTP " + response.status + ").");
     let payload;
     try {
@@ -341,10 +359,11 @@ export async function downloadTessCutCutout(ra, dec, sector, signal, options = {
     const response = await fetch(url, {
       method: "GET",
       credentials: "omit",
-      redirect: "error",
+      redirect: "follow",
       headers: { Accept: "application/zip, application/json" },
       signal: requestSignal
     });
+    assertTrustedTessCutResponse(response);
     if (!response.ok) {
       throw new Error("MAST TESSCut cutout request failed (HTTP " + response.status + ").");
     }

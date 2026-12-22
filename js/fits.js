@@ -357,6 +357,245 @@ function readVectorElement(view, offset, column, index) {
   return raw * column.scale + column.zero;
 }
 
+
+function medianFinite(values) {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return NaN;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function medianAbsoluteDeviationFinite(values, center) {
+  return medianFinite(values.filter(Number.isFinite).map((value) => Math.abs(value - center)));
+}
+
+function finiteHeaderValue(...values) {
+  for (const value of values) {
+    if (value === null || value === undefined || String(value).trim() === "") continue;
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) return numeric;
+  }
+  return null;
+}
+
+// Convert an ICRS sky coordinate into zero-based FITS image coordinates.
+// TESSCut products use a TAN image projection; unsupported WCS projections
+// are rejected rather than silently putting the aperture at the wrong pixel.
+function tessWorldToPixel(header, raDegrees, decDegrees) {
+  const ctype1 = String(header.CTYPE1 || "").trim().toUpperCase();
+  const ctype2 = String(header.CTYPE2 || "").trim().toUpperCase();
+  if (!ctype1.startsWith("RA") || !ctype2.startsWith("DEC") ||
+      !ctype1.includes("TAN") || !ctype2.includes("TAN")) {
+    throw new Error("TESSCut target aperture requires RA---TAN / DEC--TAN WCS axes in the APERTURE extension.");
+  }
+  const unit1 = String(header.CUNIT1 || "deg").trim().toLowerCase();
+  const unit2 = String(header.CUNIT2 || "deg").trim().toLowerCase();
+  if (!["deg", "degree", "degrees"].includes(unit1) ||
+      !["deg", "degree", "degrees"].includes(unit2)) {
+    throw new Error("TESSCut WCS coordinates must use degree units.");
+  }
+
+  const crval1 = finiteHeaderValue(header.CRVAL1);
+  const crval2 = finiteHeaderValue(header.CRVAL2);
+  const crpix1 = finiteHeaderValue(header.CRPIX1);
+  const crpix2 = finiteHeaderValue(header.CRPIX2);
+  if ([crval1, crval2, crpix1, crpix2].some((value) => value === null)) {
+    throw new Error("TESSCut APERTURE WCS is missing CRVAL or CRPIX coordinates.");
+  }
+
+  let cd11 = finiteHeaderValue(header.CD1_1);
+  let cd12 = finiteHeaderValue(header.CD1_2);
+  let cd21 = finiteHeaderValue(header.CD2_1);
+  let cd22 = finiteHeaderValue(header.CD2_2);
+  const hasAnyCd = [cd11, cd12, cd21, cd22].some((value) => value !== null);
+  if (hasAnyCd) {
+    if ([cd11, cd12, cd21, cd22].some((value) => value === null)) {
+      throw new Error("TESSCut APERTURE WCS contains an incomplete CD matrix.");
+    }
+  } else {
+    const scale1 = finiteHeaderValue(header.CDELT1);
+    const scale2 = finiteHeaderValue(header.CDELT2);
+    if (scale1 === null || scale2 === null) {
+      throw new Error("TESSCut APERTURE WCS is missing CD or CDELT matrix values.");
+    }
+    const pc11 = finiteHeaderValue(header.PC1_1) ?? 1;
+    const pc12 = finiteHeaderValue(header.PC1_2) ?? 0;
+    const pc21 = finiteHeaderValue(header.PC2_1) ?? 0;
+    const pc22 = finiteHeaderValue(header.PC2_2) ?? 1;
+    cd11 = scale1 * pc11;
+    cd12 = scale1 * pc12;
+    cd21 = scale2 * pc21;
+    cd22 = scale2 * pc22;
+  }
+
+  const determinant = cd11 * cd22 - cd12 * cd21;
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-15) {
+    throw new Error("TESSCut APERTURE WCS pixel-scale matrix is singular.");
+  }
+
+  const radians = Math.PI / 180;
+  const ra = raDegrees * radians;
+  const dec = decDegrees * radians;
+  const ra0 = crval1 * radians;
+  const dec0 = crval2 * radians;
+  const deltaRa = Math.atan2(Math.sin(ra - ra0), Math.cos(ra - ra0));
+  const denominator = Math.sin(dec) * Math.sin(dec0) +
+    Math.cos(dec) * Math.cos(dec0) * Math.cos(deltaRa);
+  if (!(denominator > 0)) {
+    throw new Error("The requested TESSCut target lies behind the APERTURE WCS tangent plane.");
+  }
+  const xi = Math.cos(dec) * Math.sin(deltaRa) / denominator / radians;
+  const eta = (
+    Math.sin(dec) * Math.cos(dec0) -
+    Math.cos(dec) * Math.sin(dec0) * Math.cos(deltaRa)
+  ) / denominator / radians;
+
+  const deltaX = (cd22 * xi - cd12 * eta) / determinant;
+  const deltaY = (-cd21 * xi + cd11 * eta) / determinant;
+  const x = crpix1 + deltaX - 1;
+  const y = crpix2 + deltaY - 1;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    throw new Error("TESSCut APERTURE WCS produced a non-finite target pixel coordinate.");
+  }
+  return { x, y };
+}
+
+function resolveTessTargetCoordinates(options, primaryHeader, tableHeader) {
+  const supplied = options.targetCoordinates || options.coordinates || {};
+  const ra = finiteHeaderValue(
+    supplied.ra, supplied.RA, options.targetRa, options.ra,
+    primaryHeader.RA_OBJ, tableHeader.RA_OBJ,
+    primaryHeader.RA_TARG, tableHeader.RA_TARG
+  );
+  const dec = finiteHeaderValue(
+    supplied.dec, supplied.DEC, options.targetDec, options.dec,
+    primaryHeader.DEC_OBJ, tableHeader.DEC_OBJ,
+    primaryHeader.DEC_TARG, tableHeader.DEC_TARG
+  );
+  if (ra === null || ra < 0 || ra >= 360 || dec === null || dec < -90 || dec > 90) {
+    return null;
+  }
+  return { ra, dec };
+}
+
+function makeTessSourceAperture({
+  apertureMask,
+  width,
+  height,
+  apertureHeader,
+  targetCoordinates,
+  mode,
+  radiusPixels
+}) {
+  const pixelCount = width * height;
+  const selectedMaskPixels = apertureMask.reduce((sum, value) => sum + value, 0);
+  const apertureMode = mode || "auto";
+  if (!["auto", "mask", "wcs"].includes(apertureMode)) {
+    throw new Error("TESSCut apertureMode must be auto, mask or wcs.");
+  }
+
+  let targetPixel = null;
+  let wcsError = null;
+  if (targetCoordinates) {
+    try {
+      targetPixel = tessWorldToPixel(
+        apertureHeader,
+        targetCoordinates.ra,
+        targetCoordinates.dec
+      );
+    } catch (error) {
+      wcsError = error;
+    }
+  }
+
+  // TESSCut APERTURE extensions can describe the available cutout pixels,
+  // not a target-specific optimal aperture. A dense/all-one mask therefore
+  // must not be mistaken for the star's photometric aperture.
+  const denseMaskLimit = Math.max(3, pixelCount * 0.5);
+  const maskIsTargetSpecific = selectedMaskPixels > 0 &&
+    selectedMaskPixels <= denseMaskLimit &&
+    (!targetPixel ||
+      (Math.round(targetPixel.x) >= 0 && Math.round(targetPixel.x) < width &&
+       Math.round(targetPixel.y) >= 0 && Math.round(targetPixel.y) < height &&
+       apertureMask[Math.round(targetPixel.y) * width + Math.round(targetPixel.x)] === 1));
+
+  if (apertureMode === "mask" || (apertureMode === "auto" && maskIsTargetSpecific)) {
+    if (!selectedMaskPixels) {
+      throw new Error("TESSCut APERTURE image has no pixels marked for the requested mask aperture.");
+    }
+    return {
+      mask: apertureMask,
+      pixelCount: selectedMaskPixels,
+      method: "TESSCut APERTURE mask",
+      radiusPixels: null,
+      targetPixel,
+      maskPixelCount: selectedMaskPixels
+    };
+  }
+
+  if (!targetCoordinates) {
+    throw new Error("A target RA/Dec is required to construct a source aperture from TESSCut WCS. Supply targetCoordinates when importing this cutout.");
+  }
+  if (!targetPixel) {
+    throw new Error(wcsError?.message ||
+      "TESSCut target coordinates could not be projected using the APERTURE WCS.");
+  }
+  if (targetPixel.x < -0.5 || targetPixel.x > width - 0.5 ||
+      targetPixel.y < -0.5 || targetPixel.y > height - 0.5) {
+    throw new Error("The requested target position falls outside the downloaded TESSCut image.");
+  }
+
+  const radius = Number(radiusPixels ?? 1.5);
+  if (!Number.isFinite(radius) || radius < 0.5 || radius > 5) {
+    throw new Error("TESSCut apertureRadiusPixels must be between 0.5 and 5 pixels.");
+  }
+  const mask = new Uint8Array(pixelCount);
+  let selected = 0;
+  const radiusSquared = radius * radius;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const dx = x - targetPixel.x;
+      const dy = y - targetPixel.y;
+      const index = y * width + x;
+      if (dx * dx + dy * dy <= radiusSquared + 1e-12) {
+        mask[index] = 1;
+        selected += 1;
+      }
+    }
+  }
+  if (!selected) {
+    throw new Error("The WCS-based TESSCut source aperture contains no image pixels.");
+  }
+  return {
+    mask,
+    pixelCount: selected,
+    method: "WCS-centred circular aperture",
+    radiusPixels: radius,
+    targetPixel,
+    maskPixelCount: selectedMaskPixels
+  };
+}
+
+function estimateTessMedianBackground(values, errors) {
+  const finiteValues = values.filter(Number.isFinite);
+  if (finiteValues.length < 3) return null;
+  const median = medianFinite(finiteValues);
+  const mad = medianAbsoluteDeviationFinite(finiteValues, median);
+  const empiricalSigma = Number.isFinite(mad) ? 1.482602218505602 * mad : 0;
+  const empiricalMedianError = 1.2533141373155 * empiricalSigma / Math.sqrt(finiteValues.length);
+  const formalErrors = errors.filter((value) => Number.isFinite(value) && value > 0);
+  const formalMedianError = formalErrors.length >= 3
+    ? 1.2533141373155 *
+      Math.sqrt(formalErrors.reduce((sum, value) => sum + value * value, 0)) /
+      formalErrors.length
+    : 0;
+  return {
+    value: median,
+    error: Math.max(empiricalMedianError, formalMedianError),
+    pixelCount: finiteValues.length
+  };
+}
+
 export function parseTessCutLightCurve(buffer, options = {}) {
   if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < BLOCK_SIZE) {
     throw new Error("The selected file is not a valid TESSCut FITS pixel file.");
@@ -380,7 +619,7 @@ export function parseTessCutLightCurve(buffer, options = {}) {
   ) * Number(primaryHeader.GCOUNT ?? 1);
   let cursor = paddedDataEnd(primary.dataOffset, primaryBytes, view.byteLength);
   let pixelTable = null;
-  let aperture = null;
+  let apertureMask = null;
   let apertureHeader = null;
 
   while (cursor + CARD_SIZE <= view.byteLength) {
@@ -394,6 +633,7 @@ export function parseTessCutLightCurve(buffer, options = {}) {
       .filter((key) => /^NAXIS\d+$/.test(key))
       .map((key) => Number(header[key]));
     let dataBytes = 0;
+
     if (extension === "BINTABLE") {
       const rowBytes = Number(header.NAXIS1 || 0);
       const rows = Number(header.NAXIS2 || 0);
@@ -414,13 +654,23 @@ export function parseTessCutLightCurve(buffer, options = {}) {
         if (time && flux && String(header.EXTNAME || "").trim().toUpperCase() === "PIXELS") {
           const error = columnByName(columns, ["FLUX_ERR"]);
           const quality = columnByName(columns, ["QUALITY", "SAP_QUALITY"]);
-          if (!time.scalarSupported || !["B", "I", "J", "K", "E", "D"].includes(time.code) ||
-              !["B", "I", "J", "K", "E", "D"].includes(flux.code)) {
+          const pipelineBackground = columnByName(columns, ["FLUX_BKG"]);
+          const pipelineBackgroundError = columnByName(columns, ["FLUX_BKG_ERR"]);
+          const numericVector = (column) => column &&
+            ["B", "I", "J", "K", "E", "D"].includes(column.code);
+          if (!time.scalarSupported || !numericVector(flux)) {
             throw new Error("TESSCut TIME must be scalar and FLUX must be a numeric pixel vector.");
           }
-          if (error && (!["B", "I", "J", "K", "E", "D"].includes(error.code) ||
-              error.repeat !== flux.repeat)) {
+          if (error && (!numericVector(error) || error.repeat !== flux.repeat)) {
             throw new Error("TESSCut FLUX_ERR must match the FLUX pixel-vector length.");
+          }
+          if (pipelineBackground && (!numericVector(pipelineBackground) ||
+              pipelineBackground.repeat !== flux.repeat)) {
+            throw new Error("TESSCut FLUX_BKG must match the FLUX pixel-vector length.");
+          }
+          if (pipelineBackgroundError && (!numericVector(pipelineBackgroundError) ||
+              pipelineBackgroundError.repeat !== flux.repeat)) {
+            throw new Error("TESSCut FLUX_BKG_ERR must match the FLUX pixel-vector length.");
           }
           if (quality && !quality.scalarSupported) {
             throw new Error("TESSCut QUALITY must use a supported scalar FITS type.");
@@ -431,6 +681,7 @@ export function parseTessCutLightCurve(buffer, options = {}) {
           }
           pixelTable = {
             header, columns, time, flux, error, quality,
+            pipelineBackground, pipelineBackgroundError,
             rowBytes, rowCount: rows, offset: parsed.dataOffset
           };
         }
@@ -458,23 +709,17 @@ export function parseTessCutLightCurve(buffer, options = {}) {
           throw new Error("TESSCut APERTURE scaling metadata is invalid.");
         }
         const mask = new Uint8Array(pixelCount);
-        let selected = 0;
         for (let index = 0; index < pixelCount; index += 1) {
           const offset = parsed.dataOffset + index * bytesPerPixel;
           const raw = readFitsImagePixel(view, offset, bitpix);
           const value = blank !== null && raw === blank ? null : raw * scale + zero;
-          if (value === 1) {
-            mask[index] = 1;
-            selected += 1;
-          }
+          if (value === 1) mask[index] = 1;
         }
-        if (!selected) {
-          throw new Error("TESSCut APERTURE contains no pixels marked for photometry.");
-        }
-        aperture = mask;
+        apertureMask = mask;
         apertureHeader = header;
       }
     }
+
     const next = paddedDataEnd(parsed.dataOffset, dataBytes, view.byteLength);
     if (next <= parsed.dataOffset) {
       throw new Error("Invalid TESSCut FITS extension length.");
@@ -485,12 +730,44 @@ export function parseTessCutLightCurve(buffer, options = {}) {
   if (!pixelTable) {
     throw new Error("No supported PIXELS table with TIME and vector FLUX columns was found in this TESSCut FITS file.");
   }
-  if (!aperture || !apertureHeader) {
-    throw new Error("TESSCut FITS file has no usable APERTURE image extension.");
+  if (!apertureMask || !apertureHeader) {
+    throw new Error("TESSCut FITS file has no APERTURE image extension; target-pixel dimensions and WCS cannot be verified.");
   }
-  const pixelCount = Number(apertureHeader.NAXIS1) * Number(apertureHeader.NAXIS2);
+  const width = Number(apertureHeader.NAXIS1);
+  const height = Number(apertureHeader.NAXIS2);
+  const pixelCount = width * height;
   if (pixelTable.flux.repeat !== pixelCount) {
     throw new Error("TESSCut FLUX vector length does not match the APERTURE image dimensions.");
+  }
+
+  const targetCoordinates = resolveTessTargetCoordinates(
+    options, primaryHeader, pixelTable.header
+  );
+  const aperture = makeTessSourceAperture({
+    apertureMask,
+    width,
+    height,
+    apertureHeader,
+    targetCoordinates,
+    mode: options.apertureMode,
+    radiusPixels: options.apertureRadiusPixels
+  });
+  const sourceIndices = [];
+  const backgroundIndices = [];
+  for (let index = 0; index < pixelCount; index += 1) {
+    if (aperture.mask[index]) sourceIndices.push(index);
+    else backgroundIndices.push(index);
+  }
+  const backgroundMode = options.backgroundMode || "median";
+  if (!["median", "pipeline", "none"].includes(backgroundMode)) {
+    throw new Error("TESSCut backgroundMode must be median, pipeline or none.");
+  }
+  if (backgroundMode === "pipeline" &&
+      (!pixelTable.pipelineBackground || !pixelTable.pipelineBackgroundError)) {
+    throw new Error("Pipeline background correction requires FLUX_BKG and FLUX_BKG_ERR pixel columns. Use median background correction instead.");
+  }
+  if (backgroundMode === "median" && backgroundIndices.length < 3) {
+    throw new Error("TESSCut median background correction requires at least three pixels outside the source aperture. Increase the cutout size or explicitly use backgroundMode='none'.");
   }
 
   const meta = pixelTable.header;
@@ -557,13 +834,10 @@ export function parseTessCutLightCurve(buffer, options = {}) {
   const timeZero = Number(meta.TIMEZERO ?? primaryHeader.TIMEZERO ?? 0);
   if (!Number.isFinite(timeZero)) throw new Error("TESSCut TIMEZERO is invalid.");
 
-  const apertureIndices = [];
-  for (let index = 0; index < aperture.length; index += 1) {
-    if (aperture[index]) apertureIndices.push(index);
-  }
   const points = [];
   let rejectedInvalidCount = 0;
   let rejectedQualityCount = 0;
+  let rejectedBackgroundCount = 0;
   const excludeFlagged = options.excludeFlagged !== false;
 
   for (let row = 0; row < pixelTable.rowCount; row += 1) {
@@ -581,28 +855,95 @@ export function parseTessCutLightCurve(buffer, options = {}) {
       continue;
     }
 
-    let flux = 0;
-    let variance = 0;
-    let validFluxPixels = 0;
-    let validErrorPixels = 0;
-    for (const pixelIndex of apertureIndices) {
+    let sourceFlux = 0;
+    let sourceVariance = 0;
+    let validSourcePixels = 0;
+    let validSourceErrors = 0;
+    for (const pixelIndex of sourceIndices) {
       const value = readVectorElement(
         view, base + pixelTable.flux.offset, pixelTable.flux, pixelIndex
       );
       if (!Number.isFinite(value)) continue;
-      flux += value;
-      validFluxPixels += 1;
+      sourceFlux += value;
+      validSourcePixels += 1;
       if (pixelTable.error) {
         const sigma = readVectorElement(
           view, base + pixelTable.error.offset, pixelTable.error, pixelIndex
         );
         if (Number.isFinite(sigma) && sigma > 0) {
-          variance += sigma * sigma;
-          validErrorPixels += 1;
+          sourceVariance += sigma * sigma;
+          validSourceErrors += 1;
         }
       }
     }
-    if (!validFluxPixels || !Number.isFinite(flux)) {
+    if (!validSourcePixels || !Number.isFinite(sourceFlux)) {
+      rejectedInvalidCount += 1;
+      continue;
+    }
+
+    let backgroundFlux = 0;
+    let backgroundVariance = 0;
+    let backgroundPixelCount = 0;
+    let backgroundErrorAvailable = false;
+    if (backgroundMode === "median") {
+      const backgroundValues = [];
+      const backgroundErrors = [];
+      for (const pixelIndex of backgroundIndices) {
+        const value = readVectorElement(
+          view, base + pixelTable.flux.offset, pixelTable.flux, pixelIndex
+        );
+        if (!Number.isFinite(value)) continue;
+        backgroundValues.push(value);
+        if (pixelTable.error) {
+          const sigma = readVectorElement(
+            view, base + pixelTable.error.offset, pixelTable.error, pixelIndex
+          );
+          if (Number.isFinite(sigma) && sigma > 0) backgroundErrors.push(sigma);
+        }
+      }
+      const estimate = estimateTessMedianBackground(backgroundValues, backgroundErrors);
+      if (!estimate) {
+        rejectedBackgroundCount += 1;
+        continue;
+      }
+      backgroundFlux = estimate.value * sourceIndices.length;
+      backgroundVariance = (estimate.error * sourceIndices.length) ** 2;
+      backgroundPixelCount = estimate.pixelCount;
+      backgroundErrorAvailable = true;
+    } else if (backgroundMode === "pipeline") {
+      let validPipelineBackground = 0;
+      let validPipelineErrors = 0;
+      for (const pixelIndex of sourceIndices) {
+        const background = readVectorElement(
+          view,
+          base + pixelTable.pipelineBackground.offset,
+          pixelTable.pipelineBackground,
+          pixelIndex
+        );
+        const backgroundError = readVectorElement(
+          view,
+          base + pixelTable.pipelineBackgroundError.offset,
+          pixelTable.pipelineBackgroundError,
+          pixelIndex
+        );
+        if (!Number.isFinite(background)) continue;
+        backgroundFlux += background;
+        validPipelineBackground += 1;
+        if (Number.isFinite(backgroundError) && backgroundError > 0) {
+          backgroundVariance += backgroundError * backgroundError;
+          validPipelineErrors += 1;
+        }
+      }
+      if (validPipelineBackground !== validSourcePixels) {
+        rejectedBackgroundCount += 1;
+        continue;
+      }
+      backgroundPixelCount = validPipelineBackground;
+      backgroundErrorAvailable = validPipelineErrors === validSourcePixels;
+    }
+
+    const flux = sourceFlux - backgroundFlux;
+    if (!Number.isFinite(flux)) {
       rejectedInvalidCount += 1;
       continue;
     }
@@ -611,34 +952,47 @@ export function parseTessCutLightCurve(buffer, options = {}) {
       rejectedInvalidCount += 1;
       continue;
     }
-    const error = pixelTable.error && validErrorPixels === validFluxPixels &&
-      validErrorPixels > 0 ? Math.sqrt(variance) : null;
-    points.push({ time, flux, error, quality, source: "MAST TESSCut aperture photometry" });
+    const error = pixelTable.error && validSourceErrors === validSourcePixels &&
+      validSourceErrors > 0 &&
+      (backgroundMode === "none" || backgroundErrorAvailable)
+      ? Math.sqrt(sourceVariance + backgroundVariance)
+      : null;
+    points.push({
+      time,
+      flux,
+      error,
+      quality,
+      source: "MAST TESSCut aperture photometry"
+    });
   }
 
   if (points.length < 10) {
-    throw new Error("TESSCut FITS file contained fewer than 10 usable cadences after quality filtering.");
+    throw new Error("TESSCut FITS file contained fewer than 10 usable cadences after quality and background filtering.");
   }
   points.sort((a, b) => a.time - b.time);
   const timeSystem = String(primaryHeader.TIMESYS || meta.TIMESYS || "UNKNOWN").trim().toUpperCase();
   const sector = Number(primaryHeader.SECTOR ?? meta.SECTOR);
-  const width = Number(apertureHeader.NAXIS1);
-  const height = Number(apertureHeader.NAXIS2);
+  const backgroundName = backgroundMode === "median"
+    ? "per-cadence median of off-aperture pixels"
+    : backgroundMode === "pipeline"
+      ? "FLUX_BKG pixel model"
+      : "disabled by request";
+  const targetName = primaryHeader.OBJECT || meta.OBJECT || primaryHeader.TICID ||
+    meta.TICID || (targetCoordinates
+      ? "RA " + targetCoordinates.ra.toFixed(5) + "°, Dec " + targetCoordinates.dec.toFixed(5) + "°"
+      : "Unknown target");
   return {
     points,
     metadata: {
       mission: "TESS",
-      object: primaryHeader.OBJECT || meta.OBJECT || primaryHeader.TICID ||
-        meta.TICID || (Number.isFinite(Number(primaryHeader.RA_OBJ)) &&
-        Number.isFinite(Number(primaryHeader.DEC_OBJ))
-          ? "RA " + Number(primaryHeader.RA_OBJ).toFixed(5) +
-            "°, Dec " + Number(primaryHeader.DEC_OBJ).toFixed(5) + "°"
-          : "Unknown target"),
-      fluxColumn: "FLUX (APERTURE SUM)",
+      object: targetName,
+      fluxColumn: "FLUX (APERTURE SUM" +
+        (backgroundMode === "none" ? ")" : ", BACKGROUND-SUBTRACTED)"),
       qualityColumnPresent: Boolean(pixelTable.quality),
       qualityMode: excludeFlagged ? "QUALITY = 0 only" : "All quality values retained",
       rejectedQualityCount,
       rejectedInvalidCount,
+      rejectedBackgroundCount,
       duplicateCount: 0,
       timeScale: timeSystem,
       timeSystem,
@@ -654,8 +1008,25 @@ export function parseTessCutLightCurve(buffer, options = {}) {
       sector: Number.isFinite(sector) ? sector : null,
       cutoutWidth: width,
       cutoutHeight: height,
-      aperturePixelCount: apertureIndices.length,
-      cutoutPixelCount: pixelCount
+      cutoutPixelCount: pixelCount,
+      apertureMethod: aperture.method,
+      aperturePixelCount: aperture.pixelCount,
+      apertureRadiusPixels: aperture.radiusPixels,
+      targetPixelX: aperture.targetPixel?.x ?? null,
+      targetPixelY: aperture.targetPixel?.y ?? null,
+      backgroundMethod: backgroundName,
+      backgroundPixelCount: backgroundMode === "median"
+        ? backgroundIndices.length
+        : backgroundMode === "pipeline"
+          ? sourceIndices.length
+          : 0,
+      backgroundApplied: backgroundMode !== "none",
+      backgroundWarning: rejectedBackgroundCount
+        ? rejectedBackgroundCount + " cadences were excluded because a valid background estimate was unavailable."
+        : null,
+      wcsNote: aperture.targetPixel
+        ? "Target location derived from the cutout APERTURE-extension TAN WCS; WCS represents a reference position and may not capture all sector-long motion."
+        : null
     }
   };
 }
