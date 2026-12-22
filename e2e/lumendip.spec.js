@@ -190,17 +190,21 @@ test("named target search resolves NASA aliases and enriches the target from Gai
     const request = JSON.parse(new URLSearchParams(route.request().postData() || "").get("request"));
     let data = [];
     if (request.service === "Mast.Caom.Filtered") {
-      data = [{
-        obsid: 654321,
-        obs_collection: "Kepler",
-        obs_id: "kplr011904151",
-        target_name: "Kepler-10",
-        s_ra: 294.1769,
-        s_dec: 50.2413,
-        t_min: 120,
-        t_max: 150,
-        dataproduct_type: "timeseries"
-      }];
+      const targetFilter = request.params.filters.find((filter) => filter.paramName === "target_name");
+      const targetPattern = targetFilter?.freeText || "";
+      if (/kplr011904151|KIC 11904151/i.test(targetPattern)) {
+        data = [{
+          obsid: 654321,
+          obs_collection: "Kepler",
+          obs_id: "kplr011904151",
+          target_name: "Kepler-10",
+          s_ra: 294.1769,
+          s_dec: 50.2413,
+          t_min: 120,
+          t_max: 150,
+          dataproduct_type: "timeseries"
+        }];
+      }
     } else if (request.service === "Mast.Catalogs.GaiaDR3.Cone") {
       expect(request.params.ra).toBeCloseTo(294.1769, 6);
       expect(request.params.dec).toBeCloseTo(50.2413, 6);
