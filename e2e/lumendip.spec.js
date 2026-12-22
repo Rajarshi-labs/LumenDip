@@ -49,7 +49,7 @@ test("demo dataset runs in the worker and populates period analysis", async ({ p
   await page.getByRole("button", { name: /LOAD SIMULATED DATA/ }).click();
   await expect(page.locator("#point-count")).toHaveText("1,251");
   await expect(page.locator("#period")).not.toHaveText("Not constrained");
-  await expect(page.locator("#result-detail")).toContainText(/permutation diagnostic/i, { timeout: 45_000 });
+  await expect(page.locator("#result-detail")).toContainText(/block-bootstrap diagnostic/i, { timeout: 45_000 });
   await expect(page.locator("#phase-curve")).toBeVisible();
 });
 
@@ -62,6 +62,17 @@ test("bundled Kepler-10 real-data benchmark loads and recovers its published per
   await expect(page.locator("#result-detail")).toContainText(/Known-target benchmark: Kepler-10 b/);
   await expect(page.locator("#result-detail")).toContainText(/preselected 0.75–0.95 d period range/);
   await expect(page.locator("#status")).toContainText("Analysed 3,805 usable observations");
+});
+ 
+test("bundled Kepler-8 real-data benchmark loads and recovers its published period", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /LOAD REAL KEPLER-8 DATA/ }).click();
+  await expect(page.locator("#dataset-name")).toHaveText("Kepler-8 Q1 · public MAST PDCSAP FITS");
+  await expect(page.locator("#point-count")).toHaveText("1,452", { timeout: 15_000 });
+  await expect(page.locator("#period")).toHaveText("3.52250 d");
+  await expect(page.locator("#result-detail")).toContainText(/Known-target benchmark: Kepler-8 b/);
+  await expect(page.locator("#result-detail")).toContainText(/preselected 3.3–3.75 d period range/);
+  await expect(page.locator("#status")).toContainText("Analysed 1,452 usable observations");
 });
  
 test("manual CSV upload updates the dataset metrics", async ({ page }) => {
