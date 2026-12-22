@@ -54,3 +54,17 @@ test("does not report an orbital period from a single transit", () => {
   assert.equal(result.periodDays, null);
   assert.equal(result.hasRepeatedTransit, false);
 });
+
+
+test("does not label a noisy flat series as a transit candidate", () => {
+  const points = [];
+  let seed = 21;
+  for (let i = 0; i <= 600; i += 1) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const noise = ((seed / 4294967295) - 0.5) * 0.001;
+    points.push({ time: i * 0.02, flux: 1 + noise });
+  }
+  const result = analyzeLightCurve(points, { minPeriodDays: 0.5, maxPeriodDays: 4 });
+  assert.equal(result.candidate, false);
+  assert.equal(result.hasRepeatedTransit, false);
+});
