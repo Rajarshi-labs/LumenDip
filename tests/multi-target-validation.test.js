@@ -202,6 +202,8 @@ test("block bootstrap preserves deterministic multi-scale null diagnostics", () 
   assert.equal(first.bootstrapSurrogatesPerBlock, 8);
   assert.equal(first.candidate, false, "eight surrogates per scale cannot resolve a 5% screening threshold and must not promote a candidate");
   assert.equal(first.bootstrapResolution, 1 / 9);
+  assert.ok(first.bootstrapBlockResults.every((item) => item.surrogates === 8),
+    "each tested block length must record its actual surrogate count");
   assert.equal(first.bootstrapExceedanceRate, second.bootstrapExceedanceRate);
   assert.deepEqual(first.bootstrapBlockResults, second.bootstrapBlockResults);
 });
