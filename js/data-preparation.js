@@ -1,0 +1,106 @@
+// Canonical observation preparation shared by every photometry input path.
+// It validates, quality-filters, sorts and merges repeated timestamps before
+// normalization or period search.
+
+function validUncertainty(value) {
+  const error = Number(value);
+  return Number.isFinite(error) && error > 0 ? error : null;
+}
+
+function numericQuality(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const quality = Number(value);
+  return Number.isFinite(quality) ? quality : null;
+}
+
+function mergeQuality(left, right) {
+  const a = numericQuality(left);
+  const b = numericQuality(right);
+  if (a === null && b === null) return null;
+  // Quality columns are bitmasks, so OR is the only safe way to ensure that
+  // duplicate cadences preserve every non-zero quality flag.
+  return ((a ?? 0) | (b ?? 0)) >>> 0;
+}
+
+function mergeDuplicate(previous, next) {
+  const previousError = validUncertainty(previous.error);
+  const nextError = validUncertainty(next.error);
+  let flux;
+  let error = null;
+
+  if (previousError && nextError) {
+    const previousWeight = 1 / (previousError * previousError);
+    const nextWeight = 1 / (nextError * nextError);
+    flux = (previous.flux * previousWeight + next.flux * nextWeight) / (previousWeight + nextWeight);
+    error = Math.sqrt(1 / (previousWeight + nextWeight));
+  } else {
+    // Do not mix inverse-variance and unit weights: if any duplicate has no
+    // usable uncertainty, use an unweighted mean and mark the merged error
+    // unknown rather than inventing a precision.
+    flux = (previous.flux + next.flux) / 2;
+  }
+
+  return {
+    ...previous,
+    flux,
+    error,
+    quality: mergeQuality(previous.quality, next.quality)
+  };
+}
+
+export function prepareLightCurve(inputPoints, options = {}) {
+  if (!Array.isArray(inputPoints)) throw new Error("Observations must be supplied as an array.");
+  const excludeFlagged = options.excludeFlagged !== false;
+  const valid = [];
+  let rejectedInvalidCount = 0;
+  let rejectedQualityCount = 0;
+
+  for (const candidate of inputPoints) {
+    if (!candidate || !Number.isFinite(Number(candidate.time)) ||
+        !Number.isFinite(Number(candidate.flux)) || Number(candidate.flux) === 0) {
+      rejectedInvalidCount += 1;
+      continue;
+    }
+    const quality = numericQuality(candidate.quality);
+    if (excludeFlagged && quality !== null && quality !== 0) {
+      rejectedQualityCount += 1;
+      continue;
+    }
+    valid.push({
+      ...candidate,
+      time: Number(candidate.time),
+      flux: Number(candidate.flux),
+      error: validUncertainty(candidate.error),
+      quality
+    });
+  }
+
+  valid.sort((a, b) => a.time - b.time);
+  const points = [];
+  let duplicateCount = 0;
+  for (const point of valid) {
+    const previous = points[points.length - 1];
+    if (previous && point.time === previous.time) {
+      points[points.length - 1] = mergeDuplicate(previous, point);
+      duplicateCount += 1;
+    } else {
+      points.push(point);
+    }
+  }
+
+  if (points.length < 10) {
+    throw new Error("Fewer than 10 distinct valid observations remain after validation and quality filtering.");
+  }
+  if (!(points[points.length - 1].time > points[0].time)) {
+    throw new Error("Observation times must span a non-zero interval.");
+  }
+
+  return {
+    points,
+    inputCount: inputPoints.length,
+    rejectedInvalidCount,
+    rejectedQualityCount,
+    duplicateCount,
+    excludeFlagged
+  };
+}
