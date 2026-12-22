@@ -172,3 +172,39 @@ test("moving-block residual bootstrap is reproducible across multiple correlatio
   assert.equal(first.bootstrapWorstScaleExceedances, second.bootstrapWorstScaleExceedances);
   assert.deepEqual(first.bootstrapBlockResults, second.bootstrapBlockResults);
 });
+
+
+test("does not promote a repeated high-SNR signal when the BLS period grid is capped", () => {
+  const period = 3.2;
+  const epoch = 1.6;
+  const duration = 0.13;
+  const depth = 0.025;
+  const points = [];
+  let seed = 32026;
+  for (let index = 0; index <= 1600; index += 1) {
+    const time = index * 0.02;
+    const phaseDistance = Math.abs((((time - epoch) / period + 0.5) % 1 + 1) % 1 - 0.5);
+    const inTransit = phaseDistance < duration / period / 2;
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const noise = ((seed / 4294967295) - 0.5) * 0.00016;
+    points.push({ time, flux: 1 - (inTransit ? depth : 0) + noise, error: 0.00008 });
+  }
+
+  const result = analyzeLightCurve(points, {
+    minPeriodDays: 3.1,
+    maxPeriodDays: 3.3,
+    maxPeriodTrials: 64,
+    bins: 256,
+    bootstrapTrialsPerBlock: 24,
+    bootstrapSeed: 881
+  });
+
+  assert.equal(result.periodGridLimited, true, "the deliberately small trial budget must be reported");
+  assert.equal(result.hasRepeatedTransit, true, "the strong synthetic transit should still be measured");
+  assert.ok(result.snr >= 7.1, "the signal should exceed the heuristic depth-SNR threshold");
+  assert.equal(result.eclipsingBinaryFlags.length, 0);
+  assert.ok(result.bootstrapExceedanceRate <= 0.05,
+    "the deterministic signal should satisfy the existing bootstrap gate");
+  assert.equal(result.candidate, false, "incomplete period-grid coverage must block candidate promotion");
+  assert.match(result.status, /period-search grid was capped/i);
+});
