@@ -375,14 +375,16 @@ function renderArchiveReference(reference, gaia = null) {
       title.textContent = "Gaia DR3 " + row.source_id +
         (Number.isFinite(separation) ? " · " + number(separation, 2) + "″ from target" : "");
       const detail = document.createElement("small");
+      const available = (value) => value !== null && value !== undefined &&
+        value !== "" && Number.isFinite(Number(value));
       detail.textContent = [
-        Number.isFinite(Number(row.parallax)) ? "parallax " + number(Number(row.parallax), 3) + " mas" : "",
-        Number.isFinite(Number(row.phot_g_mean_mag)) ? "G " + number(Number(row.phot_g_mean_mag), 2) + " mag" : "",
-        Number.isFinite(Number(row.bp_rp)) ? "BP−RP " + number(Number(row.bp_rp), 2) : "",
-        Number.isFinite(Number(row.teff_gspphot)) ? "temperature " + number(Number(row.teff_gspphot), 0) + " K" : "",
-        Number.isFinite(Number(row.radius_gspphot)) ? "Gaia radius " + number(Number(row.radius_gspphot), 2) + " R☉" : "",
-        Number.isFinite(Number(row.ruwe)) ? "RUWE " + number(Number(row.ruwe), 2) : ""
-      ].filter(Boolean).join(" · ") || "Gaia source matched; astrophysical parameters are not available for this source.";
+        available(row.parallax) ? "parallax " + number(Number(row.parallax), 3) + " mas" : "",
+        available(row.parallax_error) ? "parallax error " + number(Number(row.parallax_error), 3) + " mas" : "",
+        available(row.pmra) ? "PM RA " + number(Number(row.pmra), 2) + " mas/yr" : "",
+        available(row.pmdec) ? "PM Dec " + number(Number(row.pmdec), 2) + " mas/yr" : "",
+        available(row.phot_g_mean_mag) ? "G " + number(Number(row.phot_g_mean_mag), 2) + " mag" : "",
+        row.phot_variable_flag ? "variability " + row.phot_variable_flag : ""
+      ].filter(Boolean).join(" · ") || "Gaia DR3 source matched; this catalog row has no additional displayed astrometric values.";
       entry.append(title, detail);
       content.appendChild(entry);
     }
