@@ -88,29 +88,24 @@ test("Gaia DR3 uses the public MAST cone service and sorts matches by angular se
     request = JSON.parse(new URLSearchParams(init.body).get("request"));
     return {
       ok: true,
-      json: async () => ({
-        status: "COMPLETE",
-        data: [
+      text: async () => `{
+        "status":"COMPLETE",
+        "data":[
           {
-            source_id: "1234567890123456789",
-            ra: 294.1769,
-            dec: 50.2415,
-            parallax: 8.2,
-            parallax_error: 0.2,
-            pmra: 4.5,
-            pmdec: -2.1,
-            phot_g_mean_mag: 10.4,
-            phot_variable_flag: "NOT_AVAILABLE"
+            "source_id":1234567890123456789,
+            "ra":294.1769,"dec":50.2415,
+            "parallax":8.2,"parallax_error":0.2,
+            "pmra":4.5,"pmdec":-2.1,
+            "phot_g_mean_mag":10.4,
+            "phot_variable_flag":"NOT_AVAILABLE"
           },
           {
-            source_id: "2234567890123456789",
-            ra: 294.1769,
-            dec: 50.2418,
-            parallax: 8.0,
-            phot_g_mean_mag: 11.1
+            "source_id":2234567890123456789,
+            "ra":294.1769,"dec":50.2418,
+            "parallax":8.0,"phot_g_mean_mag":11.1
           }
         ]
-      })
+      }`
     };
   };
 
@@ -139,7 +134,7 @@ test("Gaia DR3 rejects invalid coordinates and unreasonable cone radii before ne
 test("Gaia DR3 rejects malformed MAST catalog rows", async () => {
   globalThis.fetch = async () => ({
     ok: true,
-    json: async () => ({ status: "COMPLETE", data: [["not", "a", "catalog object"]] })
+    text: async () => JSON.stringify({ status: "COMPLETE", data: [["not", "a", "catalog object"]] })
   });
   await assert.rejects(searchGaiaDR3(10, 20), /not a named catalog record/);
 });
