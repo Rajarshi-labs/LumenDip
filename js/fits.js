@@ -204,18 +204,25 @@ export function parseFitsLightCurve(buffer, options = {}) {
   const mjdInteger = readReference("MJDREFI");
   const mjdFraction = readReference("MJDREFF");
   let reference = 0;
+  let referenceKind = "RELATIVE";
   if (bjdInteger !== null || bjdFraction !== null) {
     reference = (bjdInteger ?? 0) + (bjdFraction ?? 0);
+    referenceKind = "BJD";
   } else if (readReference("BJDREF") !== null) {
     reference = readReference("BJDREF");
+    referenceKind = "BJD";
   } else if (jdInteger !== null || jdFraction !== null) {
     reference = (jdInteger ?? 0) + (jdFraction ?? 0);
+    referenceKind = "JD";
   } else if (readReference("JDREF") !== null) {
     reference = readReference("JDREF");
+    referenceKind = "JD";
   } else if (mjdInteger !== null || mjdFraction !== null) {
     reference = 2400000.5 + (mjdInteger ?? 0) + (mjdFraction ?? 0);
+    referenceKind = "MJD";
   } else if (readReference("MJDREF") !== null) {
     reference = 2400000.5 + readReference("MJDREF");
+    referenceKind = "MJD";
   }
   if (!Number.isFinite(reference)) throw new Error("Invalid FITS time reference value.");
 
@@ -239,6 +246,7 @@ export function parseFitsLightCurve(buffer, options = {}) {
       else if (Math.abs(reference - labelReference) > 1e-6) {
         throw new Error("FITS TIME column label and BJD reference disagree.");
       }
+      referenceKind = timeUnit.startsWith("bjd") ? "BJD" : "JD";
       timeScale = 1;
     }
   }
@@ -286,7 +294,22 @@ export function parseFitsLightCurve(buffer, options = {}) {
       rejectedInvalidCount,
       duplicateCount: 0,
       timeScale: primaryHeader.TIMESYS || meta.TIMESYS || "Unknown",
-      timeUnit: "BJD days",
+      timeSystem: String(primaryHeader.TIMESYS || meta.TIMESYS || "UNKNOWN").trim().toUpperCase(),
+      timeSystemConversionRequired: Boolean(
+        String(primaryHeader.TIMESYS || meta.TIMESYS || "UNKNOWN").trim().toUpperCase() !== "TDB" &&
+        String(primaryHeader.TIMESYS || meta.TIMESYS || "UNKNOWN").trim().toUpperCase() !== "UNKNOWN"
+      ),
+      timeReferenceKind: referenceKind,
+      timeUnit: referenceKind === "BJD"
+        ? "BJD days"
+        : referenceKind === "JD" || referenceKind === "MJD"
+          ? referenceKind === "MJD" ? "JD days (from MJDREF)" : "JD days"
+          : "Relative days",
+      timeSystemWarning: String(primaryHeader.TIMESYS || meta.TIMESYS || "UNKNOWN").trim().toUpperCase() === "TDB" ||
+        String(primaryHeader.TIMESYS || meta.TIMESYS || "UNKNOWN").trim().toUpperCase() === "UNKNOWN"
+        ? null
+        : "The FITS time values declare " + String(primaryHeader.TIMESYS || meta.TIMESYS).trim().toUpperCase() +
+          "; values were not converted to TDB.",
       observationStart: points[0].time,
       observationEnd: points[points.length - 1].time,
       productName: options.fileName || "MAST FITS product"
