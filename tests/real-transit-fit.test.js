@@ -46,6 +46,8 @@ test("physical limb-darkened transit fit improves the real Kepler-10 Q6 residual
   assert.ok(fit.objectiveWeightedMeanSquare < fit.noTransitWeightedMeanSquare * 0.8,
     "the physical model should improve the real transit-window fit over a flat no-transit baseline");
   assert.match(fit.uncertaintyStatus, /Conditional/);
+  assert.equal(typeof fit.converged, "boolean");
+  assert.ok(["converged", "maximum-iterations-or-simplex-stall"].includes(fit.optimizerStatus));
   t.diagnostic("Kepler-10 b physical fit: " + JSON.stringify({
     periodDaysHeldFixed: fit.periodDays,
     radiusRatio: Number(fit.fittedParameters.radiusRatio.toFixed(6)),
