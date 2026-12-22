@@ -232,12 +232,16 @@ export async function searchGaiaDR3(raDegrees, decDegrees, signal, options = {})
     }
   );
 
-  const rows = parseGaiaRows(payload).map((row) => ({
-    ...row,
-    separation_arcsec: Number.isFinite(Number(row.ra)) && Number.isFinite(Number(row.dec))
-      ? angularSeparationArcseconds(ra, dec, Number(row.ra), Number(row.dec))
-      : null
-  })).sort((left, right) => {
+  const rows = parseGaiaRows(payload).map((row) => {
+    const hasCoordinates = (value) => value !== null && value !== undefined &&
+      value !== "" && Number.isFinite(Number(value));
+    return {
+      ...row,
+      separation_arcsec: hasCoordinates(row.ra) && hasCoordinates(row.dec)
+        ? angularSeparationArcseconds(ra, dec, Number(row.ra), Number(row.dec))
+        : null
+    };
+  }).sort((left, right) => {
     if (left.separation_arcsec === null) return 1;
     if (right.separation_arcsec === null) return -1;
     return left.separation_arcsec - right.separation_arcsec;
