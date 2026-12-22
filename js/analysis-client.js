@@ -49,7 +49,7 @@ export class AnalysisWorkerClient {
     // One analysis at a time. Newer requests terminate the previous worker so
     // a stale BLS/bootstrap search cannot continue consuming CPU in the background.
     this.cancel("Superseded by a newer analysis.");
-    const id = ++this.requestId;
+    const id = this.requestId;
     const worker = this.createWorker();
     if (!worker) {
       return Promise.resolve().then(() => {
