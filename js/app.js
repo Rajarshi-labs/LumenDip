@@ -73,10 +73,11 @@ function render() {
   if (a?.bootstrapExceedanceRate !== null && a?.bootstrapExceedanceRate !== undefined) {
     const percent = (a.bootstrapExceedanceRate * 100).toFixed(1);
     const blockDetail = (a.bootstrapBlockResults || []).map((item) =>
-      item.blockLengthObservations + "-cadence: " + item.exceedances + "/" + item.surrogates
+      item.blockLengthSamples + "-sample block (~" + number(item.approximateSpanDays, 3) +
+      " d): " + item.exceedances + "/" + item.surrogates
     ).join(", ");
     notes.push("Moving-block residual bootstrap exceedance rate (not a formal false-alarm probability): conservative maximum " + percent + "% (" +
-      blockDetail + "; " + a.bootstrapTotalSurrogates + " total surrogates). This preserves local correlations inside blocks but is not a calibrated false-alarm probability.");
+      blockDetail + "; " + a.bootstrapTotalSurrogates + " total surrogates). Blocks use sampled observations (stride " + a.bootstrapSampleStride + ") and preserve local correlations within each observing segment; this is not a calibrated false-alarm probability.");
   }
   if (a) notes.push(a.hasRepeatedTransit
     ? "Repeated box-shaped dips were found. The BLS depth SNR is a ranking statistic; the moving-block residual bootstrap is a diagnostic, not a calibrated false-alarm probability."
