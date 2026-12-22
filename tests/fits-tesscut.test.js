@@ -273,7 +273,7 @@ test("TESSCut rejects cutouts too small to estimate the requested local backgrou
 test("TESSCut parser rejects a mismatch between FLUX vector and aperture dimensions", () => {
   const complete = makeFits();
   const altered = Buffer.from(complete);
-  const oldCard = card("NAXIS1", 25);
+  const oldCard = card("NAXIS1", 5);
   const newCard = card("NAXIS1", 4);
   const apertureHeaderOffset = altered.lastIndexOf(oldCard);
   assert.notEqual(apertureHeaderOffset, -1, "APERTURE image width card must be present");
