@@ -5,7 +5,7 @@ import {
 
 const EXOPLANET_ALIAS_LOOKUP =
   "https://exoplanetarchive.ipac.caltech.edu/cgi-bin/Lookup/nph-aliaslookup.py";
-const GAIA_DR3_TAP = "https://gea.esac.esa.int/tap-server/tap/sync";
+const MAST_INVOKE = "https://mast.stsci.edu/api/v0/invoke";
 
 function abortError(message = "Astronomy catalog request was cancelled.") {
   const error = new Error(message);
@@ -137,25 +137,107 @@ export async function lookupExoplanetSystemAliases(target, signal, options = {})
 }
 
 function parseGaiaRows(payload) {
-  if (!payload || typeof payload !== "object" || !Array.isArray(payload.data)) {
-    throw new Error("Gaia DR3 TAP returned an unexpected response; a data array was expected.");
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      !Array.isArray(payload.data)) {
+    throw new Error("MAST Gaia DR3 returned an unexpected response; a data array was expected.");
   }
-  const columns = Array.isArray(payload.metadata)
-    ? payload.metadata.map((column) => String(column?.name || "").trim()).filter(Boolean)
-    : [];
-  if (!columns.length && payload.data.length) {
-    if (payload.data[0] && typeof payload.data[0] === "object" && !Array.isArray(payload.data[0])) {
-      return payload.data.slice(0, 5);
-    }
-    throw new Error("Gaia DR3 TAP response did not include column metadata.");
+  if (payload.status && payload.status !== "COMPLETE") {
+    throw new Error(payload.msg || payload.message || "MAST Gaia DR3 did not complete the catalog query.");
   }
-  return payload.data.slice(0, 5).map((row) => {
-    if (row && typeof row === "object" && !Array.isArray(row)) return row;
-    if (!Array.isArray(row) || row.length !== columns.length) {
-      throw new Error("Gaia DR3 TAP returned a row that does not match its column metadata.");
+  return payload.data.slice(0, 30).map((row) => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) {
+      throw new Error("MAST Gaia DR3 returned a row that was not a named catalog record.");
     }
-    return Object.fromEntries(columns.map((column, index) => [column, row[index]]));
+    return row;
   });
+}
+
+function angularSeparationArcseconds(ra1, dec1, ra2, dec2) {
+  const radians = Math.PI / 180;
+  const firstDec = dec1 * radians;
+  const secondDec = dec2 * radians;
+  const deltaRa = (ra2 - ra1) * radians;
+  const cosine = Math.sin(firstDec) * Math.sin(secondDec) +
+    Math.cos(firstDec) * Math.cos(secondDec) * Math.cos(deltaRa);
+  return Math.acos(Math.max(-1, Math.min(1, cosine))) * 180 / Math.PI * 3600;
+}
+
+/**
+ * Find the nearest Gaia DR3 sources via MAST's public catalog cone service.
+ * This is anonymous and uses the same MAST endpoint as the light-curve search,
+ * avoiding a separate browser-to-ESA TAP CORS dependency.
+ */
+export async function searchGaiaDR3(raDegrees, decDegrees, signal, options = {}) {
+  const ra = Number(raDegrees);
+  const dec = Number(decDegrees);
+  const radiusArcsec = Number(options.radiusArcsec ?? 5);
+
+  if (!Number.isFinite(ra) || ra < 0 || ra >= 360) {
+    throw new Error("Gaia lookup requires right ascension from 0° up to (but not including) 360°.");
+  }
+  if (!Number.isFinite(dec) || dec < -90 || dec > 90) {
+    throw new Error("Gaia lookup requires declination between -90° and +90°.");
+  }
+  if (!Number.isFinite(radiusArcsec) || radiusArcsec < 0.1 || radiusArcsec > 30) {
+    throw new Error("Gaia cross-match radius must be between 0.1 and 30 arcseconds.");
+  }
+
+  const request = {
+    service: "Mast.Catalogs.GaiaDR3.Cone",
+    format: "json",
+    params: {
+      ra,
+      dec,
+      radius: radiusArcsec / 3600
+    },
+    pagesize: 30,
+    page: 1
+  };
+  const payload = await withRequestTimeout(
+    signal,
+    options.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
+    "MAST Gaia DR3 catalog query",
+    async (requestSignal) => {
+      const response = await fetch(MAST_INVOKE, {
+        method: "POST",
+        mode: "cors",
+        credentials: "omit",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Accept": "application/json"
+        },
+        body: new URLSearchParams({ request: JSON.stringify(request) }),
+        signal: requestSignal
+      });
+      if (!response.ok) {
+        throw new Error("MAST Gaia DR3 catalog query failed with HTTP " + response.status + ".");
+      }
+      try {
+        return await response.json();
+      } catch {
+        throw new Error("MAST Gaia DR3 returned invalid JSON.");
+      }
+    }
+  );
+
+  const rows = parseGaiaRows(payload).map((row) => ({
+    ...row,
+    separation_arcsec: Number.isFinite(Number(row.ra)) && Number.isFinite(Number(row.dec))
+      ? angularSeparationArcseconds(ra, dec, Number(row.ra), Number(row.dec))
+      : null
+  })).sort((left, right) => {
+    if (left.separation_arcsec === null) return 1;
+    if (right.separation_arcsec === null) return -1;
+    return left.separation_arcsec - right.separation_arcsec;
+  }).slice(0, 5);
+
+  return {
+    rows,
+    label: "MAST mirror of ESA Gaia Data Release 3",
+    queryRadiusArcsec: radiusArcsec,
+    coordinates: { ra, dec },
+    source: "Gaia DR3 via MAST"
+  };
 }
 
 /**
