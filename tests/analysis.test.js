@@ -42,10 +42,12 @@ test("recovers a repeated synthetic transit period", () => {
 
 test("does not report an orbital period from a single transit", () => {
   const points = [];
+  let seed = 7;
   for (let i = 0; i <= 400; i += 1) {
     const time = i * 0.01;
     const dip = Math.abs(time - 2) < 0.08 ? 0.02 : 0;
-    const noise = 0.0001 * Math.sin(i * 2.37);
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const noise = ((seed / 4294967295) - 0.5) * 0.0002;
     points.push({ time, flux: 1 - dip + noise });
   }
   const result = analyzeLightCurve(points, { minPeriodDays: 0.4, maxPeriodDays: 1.9 });
