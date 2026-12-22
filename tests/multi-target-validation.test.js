@@ -70,7 +70,7 @@ test("real Kepler-8 Q1 FITS: verifies confirmed-planet period and mission qualit
     excludeFlagged: true,
     oversample: 5,
     maxPeriodTrials: 3500,
-    falseAlarmTrials: 0
+    bootstrapTrialsPerBlock: 0
   });
 
   assert.equal(result.pointCount, 1452, "Kepler Q1 benchmark uses the published SAP_QUALITY = 0 sample");
@@ -98,7 +98,7 @@ test("transit injection is recovered when added to real Kepler photometric noise
     minPeriodDays: 0.75,
     maxPeriodDays: 0.95,
     excludeFlagged: true,
-    falseAlarmTrials: 0
+    bootstrapTrialsPerBlock: 0
   }).points;
   const period = 2.37;
   const injected = injectBox(clean, {
@@ -111,7 +111,7 @@ test("transit injection is recovered when added to real Kepler photometric noise
     minPeriodDays: 2.2,
     maxPeriodDays: 2.55,
     excludeFlagged: true,
-    falseAlarmTrials: 0
+    bootstrapTrialsPerBlock: 0
   });
   assert.ok(result.periodDays, "the injected signal should be recovered from observed Kepler noise");
   assert.ok(Math.abs(result.periodDays - period) * 24 * 60 < 3,
@@ -128,7 +128,7 @@ test("a primary/secondary eclipsing-binary impostor fails the odd/even consisten
     minPeriodDays: 3.3,
     maxPeriodDays: 3.75,
     excludeFlagged: true,
-    falseAlarmTrials: 0
+    bootstrapTrialsPerBlock: 0
   }).points;
   const injected = injectBox(clean, {
     period: 2.4,
@@ -141,7 +141,7 @@ test("a primary/secondary eclipsing-binary impostor fails the odd/even consisten
     minPeriodDays: 1.1,
     maxPeriodDays: 1.3,
     excludeFlagged: true,
-    falseAlarmTrials: 0
+    bootstrapTrialsPerBlock: 0
   });
   assert.ok(result.periodDays, "the EB control should produce a strong periodic eclipse signal");
   assert.ok(result.eclipsingBinaryFlags.includes("ODD_EVEN_DEPTH_MISMATCH"),
@@ -158,7 +158,7 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
     minPeriodDays: 3.3,
     maxPeriodDays: 3.75,
     excludeFlagged: true,
-    falseAlarmTrials: 0
+    bootstrapTrialsPerBlock: 0
   }).points;
   const fluxes = shuffle(clean.map((point) => point.flux), 20261222);
   const scrambled = clean.map((point, index) => ({ ...point, flux: fluxes[index] }));
@@ -166,7 +166,7 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
     minPeriodDays: 3.3,
     maxPeriodDays: 3.75,
     excludeFlagged: true,
-    falseAlarmTrials: 0
+    bootstrapTrialsPerBlock: 0
   });
   assert.equal(result.periodDays, null,
     "time scrambling should destroy the repeating phase coherence of the known planet");
@@ -190,18 +190,18 @@ test("block bootstrap preserves deterministic multi-scale null diagnostics", () 
   const options = {
     minPeriodDays: 2.5,
     maxPeriodDays: 4.2,
-    falseAlarmTrials: 8,
-    falseAlarmSeed: 77
+    bootstrapTrialsPerBlock: 8,
+    bootstrapSeed: 77
   };
   const first = analyzeLightCurve(points, options);
   const second = analyzeLightCurve(points, options);
-  assert.equal(first.falseAlarmMethod?.includes("Moving-block residual bootstrap"), true);
-  assert.deepEqual(first.falseAlarmBlockLengths, [6, 12, 24]);
-  assert.equal(first.falseAlarmTotalTrials, 24);
-  assert.ok(first.falseAlarmProbability >= 1 / 9 && first.falseAlarmProbability <= 1);
-  assert.equal(first.falseAlarmTrials, 8);
+  assert.equal(first.bootstrapMethod?.includes("Moving-block residual bootstrap"), true);
+  assert.deepEqual(first.bootstrapBlockLengths, [6, 12, 24]);
+  assert.equal(first.bootstrapTotalSurrogates, 24);
+  assert.ok(first.bootstrapExceedanceRate >= 1 / 9 && first.bootstrapExceedanceRate <= 1);
+  assert.equal(first.bootstrapTrialsPerBlock, 8);
   assert.equal(first.candidate, false, "eight surrogates per scale cannot resolve a 5% screening threshold and must not promote a candidate");
-  assert.equal(first.falseAlarmResolution, 1 / 9);
-  assert.equal(first.falseAlarmProbability, second.falseAlarmProbability);
-  assert.deepEqual(first.falseAlarmBlockResults, second.falseAlarmBlockResults);
+  assert.equal(first.bootstrapResolution, 1 / 9);
+  assert.equal(first.bootstrapExceedanceRate, second.bootstrapExceedanceRate);
+  assert.deepEqual(first.bootstrapBlockResults, second.bootstrapBlockResults);
 });
