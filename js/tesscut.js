@@ -29,8 +29,12 @@ function assertTrustedTessCutResponse(response) {
   } catch {
     throw new Error("MAST TESSCut returned an invalid final response URL.");
   }
-  if (finalUrl.origin !== new URL(TESSCUT_BASE).origin) {
-    throw new Error("MAST TESSCut redirected outside the official origin to " + finalUrl.origin + ".");
+  const allowedOrigins = new Set([
+    new URL(TESSCUT_BASE).origin,
+    "https://stpubdata.s3.amazonaws.com"
+  ]);
+  if (finalUrl.protocol !== "https:" || !allowedOrigins.has(finalUrl.origin)) {
+    throw new Error("MAST TESSCut redirected outside the trusted MAST/STScI origins to " + finalUrl.origin + ".");
   }
 }
 
