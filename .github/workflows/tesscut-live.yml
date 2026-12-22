@@ -1,0 +1,27 @@
+name: TESSCut live archive integration
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/tesscut-wcs-aperture-background]
+    paths:
+      - "js/fits.js"
+      - "js/tesscut.js"
+      - "scripts/test-tesscut-live.js"
+      - ".github/workflows/tesscut-live.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  live-tesscut:
+    name: Live MAST TESSCut and real FITS photometry
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run live anonymous MAST integration check
+        run: node scripts/test-tesscut-live.js
