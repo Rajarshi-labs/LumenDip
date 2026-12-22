@@ -24,7 +24,11 @@ function countObservedEvents(points, period, epoch, durationDays, noise, baselin
   for (const values of byCycle.values()) {
     if (values.length < 2) continue;
     const eventMedian = median(values);
-    if (baseline - eventMedian > Math.max(noise * 3, expectedDepth * 0.25, 1e-6)) events += 1;
+    // The statistic is a per-event median, not a single cadence. Its standard
+    // error is approximately 1.2533 sigma/sqrt(n) for independent Gaussian
+    // samples; applying 3 × cadence noise directly under-counts real events.
+    const medianNoise = 1.2533141373155 * noise / Math.sqrt(values.length);
+    if (baseline - eventMedian > Math.max(medianNoise * 3, expectedDepth * 0.25, 1e-6)) events += 1;
   }
   return events;
 }
