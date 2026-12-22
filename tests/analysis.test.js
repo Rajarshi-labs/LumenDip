@@ -117,6 +117,35 @@ test("weighted BLS returns a physically positive depth uncertainty and duration"
 });
 
 
+test("reported transit duration matches the actual phase-bin width", () => {
+  const period = 2.73;
+  const durationHours = 2.2;
+  const points = [];
+  let seed = 161;
+  for (let index = 0; index < 1800; index += 1) {
+    const time = index * 0.01;
+    const phase = ((time - 1.365) / period + 0.5) % 1;
+    const inTransit = Math.abs((((phase + 0.5) % 1) + 1) % 1 - 0.5) < durationHours / 24 / period / 2;
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const noise = ((seed / 4294967295) - 0.5) * 0.0004;
+    points.push({ time, flux: 1 - (inTransit ? 0.01 : 0) + noise, error: 0.0002 });
+  }
+  const result = analyzeLightCurve(points, {
+    minPeriodDays: 2.6,
+    maxPeriodDays: 2.9,
+    bins: 512,
+    bootstrapTrialsPerBlock: 0
+  });
+  assert.ok(result.periodDays);
+  assert.ok(result.fittedPhaseBinWidth >= 1);
+  assert.ok(result.phaseBinCount >= 128);
+  const quantizedHours = result.fittedPhaseBinWidth / result.phaseBinCount * result.periodDays * 24;
+  assert.ok(Math.abs(result.durationHours - quantizedHours) < 1e-10);
+  assert.ok(Number.isFinite(result.requestedDurationHours));
+  assert.notEqual(result.durationHours, result.requestedDurationHours,
+    "the fitted box duration must expose phase-bin quantization rather than report the input duration verbatim");
+});
+
 test("moving-block residual bootstrap is reproducible across multiple correlation scales", () => {
   const period = 3.4, epoch = 1.7, depth = 0.035, duration = 0.14;
   const points = [];

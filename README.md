@@ -1,6 +1,6 @@
 # LumenDip
 
-LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepler/K2/TESS-style light curves, searches for repeated transit-like dimming with a weighted, phase-binned Box Least Squares (BLS) approximation with a multi-scale residual block-bootstrap diagnostic and basic eclipsing-binary consistency checks, and plots both the time series and the phase-folded signal.
+LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepler/K2/TESS-style light curves, searches for repeated transit-like dimming with a weighted, phase-binned Box Least Squares (BLS) approximation with calibrated robust noise estimation, optional gap-aware detrending and a multi-scale residual block-bootstrap diagnostic and basic eclipsing-binary consistency checks, and plots both the time series and the phase-folded signal.
 
 **Scientific status:** LumenDip is an educational and research-prototyping tool. It is not a validated planet-confirmation pipeline, does not use an AI/ML classifier, and must not be used to announce a confirmed exoplanet. Its outputs are transit-search candidates for further vetting.
 
@@ -9,14 +9,16 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 ### Light-curve analysis
 
 - Imports CSV, TSV, whitespace-delimited TXT/DAT files with time, flux, optional flux-error and optional quality columns.
-- Imports uncompressed FITS binary-table products with scalar TIME, PDCSAP_FLUX (preferred) or SAP_FLUX columns, optional flux errors and QUALITY / SAP_QUALITY.
+- Imports uncompressed FITS binary-table products with scalar TIME, PDCSAP_FLUX (preferred) or SAP_FLUX columns, optional flux errors and QUALITY / SAP_QUALITY. It honors column scaling, null sentinels, TIMEZERO, BJD/JD/MJD reference offsets, column-specific time units and auxiliary FITS fields. It records the declared time system and warns when values are not declared TDB; it does not silently convert time scales.
 - Sorts time samples and combines duplicate timestamps using inverse-variance weighting where errors are available.
 - Excludes non-zero NASA QUALITY values by default; the UI can retain flagged observations for comparison.
-- Estimates a robust reference flux and high-side scatter.
-- Performs a weighted, phase-binned BLS-style box search over trial periods and transit durations, followed by local frequency-peak refinement.
+- Normalizes flux and estimates photometric noise with a full-sample Gaussian-scaled MAD, using quoted flux uncertainties as a floor.
+- Performs a weighted, phase-binned BLS-style box search using a duration/baseline-squared frequency-grid heuristic, then refines multiple separated local peaks.
 - Requires at least two distinct observed transit events before reporting an orbital period.
 - Displays transit depth, normalized-error-weighted uncertainty, a BLS depth-SNR ranking statistic, estimated period, epoch, duration, approximate planet radius, repeated events, odd/even depth consistency and secondary-eclipse warnings.
 - Folds the observations around the returned period for visual inspection.
+- Offers opt-in gap-aware running-median detrending with a mask for a known transit ephemeris.
+- Offers opt-in physical transit-shape fitting using a quadratic limb-darkened, circular-orbit model and finite-exposure integration. This fit holds the BLS period fixed and reports convergence plus conditional local-linear errors only when the covariance is identifiable.
 - Runs analysis in a browser Web Worker so the interface remains responsive during the search.
 
 ### NASA archive integration
@@ -30,9 +32,9 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 
 ### Red-noise bootstrap diagnostic
 
-When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks of 6, 12 and 24 cadences within uninterrupted observing segments. It searches each surrogate on the same coarse BLS grid and reports the **largest** small-sample-corrected exceedance rate across the three block lengths. The browser runs 24 surrogates per block length (72 in total); the per-scale resolution is 4%.
+When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks of 6, 12 and 24 sampled observations independently within uninterrupted observing segments. It searches each surrogate on the same coarse BLS grid and reports the **largest** small-sample-corrected exceedance rate across the three block lengths. The browser runs 24 surrogates per block length (72 in total); the per-scale resolution is 4%. For datasets above the bootstrap point limit, the sampled series is uniformly downsampled and the result records that stride; block lengths are then in sampled-observation units, not raw mission cadences.
 
-**This exceedance rate is not a calibrated false-alarm probability.** The block bootstrap preserves short-timescale correlation within the tested block lengths, but it cannot guarantee preservation of long-timescale stellar variability or all instrument systematics. Its result is a conservative diagnostic across three chosen block sizes, not a formal false-alarm probability. The 7.1σ screening threshold is also a heuristic. LumenDip withholds the candidate-screening label if the bootstrap is disabled, under-sampled or otherwise unavailable.
+**This exceedance rate is not a calibrated false-alarm probability.** The block bootstrap preserves short-timescale correlation within the tested sampled-observation block lengths and keeps observing segments separate, but it cannot guarantee preservation of long-timescale stellar variability or all instrument systematics. Its result is a conservative diagnostic across three chosen block sizes, not a formal false-alarm probability. The 7.1σ screening threshold is also a heuristic. LumenDip withholds the candidate-screening label if the bootstrap is disabled, under-sampled or otherwise unavailable.
 
 ### Real-data regression benchmarks
 
@@ -60,7 +62,7 @@ npm start
 
 Open http://127.0.0.1:4173.
 
-The local server is a small static-file server implemented with Node built-ins. No backend, database or secret key is needed. For a quick alternative, Python's built-in server also works:
+The local Node server is a small static-file server implemented with built-in modules. LumenDip currently runs its scientific engine in the browser and Web Worker; it has no server-side API, database or secret key. For a quick alternative, Python's built-in server also works:
 
 ~~~bash
 python -m http.server 8000
@@ -75,16 +77,21 @@ npm run test:e2e
 
 npm test runs JavaScript syntax checks and Node regression tests covering:
 
-- CSV and whitespace parsing, sorting, duplicate handling and invalid files.
-- Recovery of injected repeated transit periods.
-- Rejection of single-event and flat-noise false positives.
-- Quality-flag masking, normalized flux-error weighting, weighted BLS depth/duration estimates, odd/even and secondary-eclipse controls.
-- Reproducibility and finite resolution of the multi-scale moving-block residual bootstrap.
-- FITS binary-table parsing, BJD reference handling, mission-specific SAP_QUALITY filtering and the real Kepler-10 Q6 and Kepler-8 Q1 period-recovery benchmarks, a real-noise injection-recovery test, an eclipsing-binary impostor, a time-scrambled negative control and multi-scale block-bootstrap determinism.
-- MAST and NASA Exoplanet Archive request contracts.
-- Main page asset wiring.
+- CSV/TSV/TXT/DAT parsing, blank-cell rejection, sorting, duplicate handling, invalid rows and quality masks.
+- Canonical quality filtering before duplicate-cadence merging, bitmask-preserving quality aggregation and overflow-safe inverse-variance averaging.
+- Gaussian-noise calibration, full-sample robust MAD, one-sided outlier robustness and quoted-error floors.
+- Weighted BLS frequency grids, multiple local-peak refinement, phase-bin duration quantization and observed-event semantics.
+- Segment-preserving moving-block residual resampling, deterministic surrogate diagnostics, sampled-block units and finite resolution.
+- Gap-aware transit-protected detrending, out-of-transit window sizing, short-segment fallback and uncertainty propagation.
+- Circular quadratic-limb-darkened transit geometry, finite-exposure integration, geometric overlap benchmarks and physical parameter constraints.
+- Physical transit fitting, synthetic-parameter recovery, optimizer convergence and conditional covariance diagnostics.
+- Real Kepler-10 Q6 and Kepler-8 Q1 FITS checksums, quality filtering, period recovery and physical transit fitting.
+- FITS scalar science fields with auxiliary vector/text columns, TSCAL/TZERO/TNULL, TIMEZERO, BJD/JD/MJD references, column-specific time units, TDB provenance and truncated-HDU rejection.
+- Real-noise injection recovery, eclipsing-binary odd/even and secondary-eclipse controls, time-scrambled negative controls and candidate-screening safeguards.
+- Worker lifecycle, superseded-request cancellation, local fallback cancellation and MAST request-race handling.
+- MAST and NASA Exoplanet Archive request contracts, plus main-page asset wiring.
 
-npm run test:e2e runs Playwright Chromium checks covering page load, background-worker demo analysis, real Kepler-10 Q6 and Kepler-8 Q1 benchmark loading, manual CSV upload, a mocked MAST → FITS → quality-filtered import, Exoplanet Archive rendering, and mobile layout overflow.
+npm run test:e2e runs Playwright Chromium checks covering page load, background-worker demo analysis, real Kepler-10 Q6 and Kepler-8 Q1 benchmark loading, manual CSV upload, a mocked MAST → FITS → quality-filtered import, Exoplanet Archive rendering, rapid dataset switching/cancellation, BJD(TDB) provenance display, and mobile layout overflow.
 
 ## Input format
 
@@ -111,7 +118,15 @@ The browser implementation is not a drop-in replacement for Astropy's BoxLeastSq
 
 ### Radius estimate
 
-For a small, opaque, fully superimposed planet in a simple transit geometry, Rp/Rstar is approximately the square root of transit depth. LumenDip multiplies this ratio by the user-supplied stellar radius. The estimate ignores limb darkening, impact parameter, dilution/blending, grazing geometry, stellar-radius uncertainty and eccentricity effects. The default stellar radius is only a placeholder assumption. Do not interpret the planet-radius result without a reliable stellar characterization and a transit-shape fit.
+For a small, opaque, fully superimposed planet in a simple transit geometry, Rp/Rstar is approximately the square root of transit depth. LumenDip multiplies this ratio by the user-supplied stellar radius. This quick estimate ignores limb darkening, impact parameter, dilution/blending, grazing geometry, stellar-radius uncertainty and eccentricity effects. The default stellar radius is only a placeholder assumption.
+
+### Physical transit-shape fit
+
+The browser analysis API can run an opt-in fit with `fitTransitModel: true`. The fit uses a numerical quadratic-limb-darkened stellar disk model, circular orbital geometry and optional finite-exposure averaging. It optimizes the transit epoch, planet/star radius ratio, impact parameter, scaled semi-major axis and a small baseline offset with bounded Nelder–Mead optimization. The orbital period remains fixed to the BLS result; it is not jointly re-estimated.
+
+The fit reports optimizer convergence and weighted residual diagnostics. A local weighted-Jacobian covariance is reported only when the optimizer converges and the resulting errors remain within the physical parameter domains. These are **conditional local-linear errors**, not posterior intervals. They hold fixed the BLS period, adopted limb-darkening coefficients, circular-orbit assumption, selected transit windows and per-point noise model. They do not include correlated stellar/instrumental noise, eccentricity, dilution, stellar-parameter uncertainty or the uncertainty in the period itself.
+
+The physical fit does not override the BLS candidate-screening safeguards and is not a planet-confirmation step.
 
 ### Archive dispositions
 
@@ -119,13 +134,13 @@ A Kepler Object of Interest or TESS Object of Interest is not automatically a co
 
 ### Required validation before research claims
 
-A production scientific workflow would still need, at minimum:
+The following components are present as research-prototyping tools, but require broader independent validation before scientific production use:
 
 - Mission-specific quality-mask policy and cadence-aware gap handling.
-- Detrending / systematic correction that avoids removing transit signals.
-- A more thoroughly validated BLS implementation with injection-recovery and window-function analysis.
+- Mission-specific detrending and systematic correction validated not to remove or distort transit signals (the current gap-aware running-median detrending is an optional prototype).
+- A fully benchmarked BLS implementation with large-scale injection/recovery, window-function and survey-completeness analysis (current period-grid and injection coverage remain limited).
 - A calibrated, independently validated red-noise false-alarm model beyond the current multi-scale block-bootstrap diagnostic.
-- Transit-model fitting including limb darkening and parameter uncertainties.
+- A more complete transit-model fitting and uncertainty framework (the current quadratic limb-darkened circular model returns conditional local-linear errors only, holds the BLS period fixed, and does not account for correlated noise, eccentricity or stellar-parameter uncertainty).
 - Odd/even transit, secondary eclipse, centroid/blend and contamination checks.
 - Stellar characterization and independent follow-up.
 
@@ -136,7 +151,13 @@ A production scientific workflow would still need, at minimum:
 - js/parser.js: CSV/TSV/TXT/DAT parser
 - js/fits.js: supported FITS binary-table reader
 - js/mast.js: MAST archive and NASA Exoplanet Archive requests
-- js/analysis.js: weighted phase-binned BLS, multi-scale residual bootstrap and basic eclipsing-binary consistency checks
+- js/analysis.js: weighted phase-binned BLS, opt-in physical fitting entry point, multi-scale segment-preserving residual bootstrap and basic eclipsing-binary consistency checks
+- js/statistics.js: calibrated robust noise estimates and segment-preserving moving-block resampling
+- js/data-preparation.js: canonical quality filtering, sorting and duplicate-cadence merging
+- js/detrend.js: opt-in gap-aware robust running-median detrending with optional transit protection
+- js/transit-model.js: numerical quadratic-limb-darkened circular-orbit transit model with finite-exposure integration
+- js/transit-fit.js: bounded physical transit-shape fitting and conditional local-linear uncertainty diagnostics
+- js/analysis-client.js: cancellable single-flight Web Worker lifecycle
 - js/analysis-worker.js: off-main-thread analysis
 - js/chart.js: dependency-free Canvas plots
 - js/app.js: UI, uploads, NASA archive workflows and rendering

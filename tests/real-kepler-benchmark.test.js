@@ -46,7 +46,8 @@ test("real Kepler-10 Q6 FITS: verifies provenance, QUALITY filtering and recover
   const periodErrorMinutes = Math.abs(result.periodDays - REFERENCE_PERIOD_DAYS) * 24 * 60;
   assert.ok(periodErrorMinutes < 5,
     `recovered period should be within five minutes of the NASA reference; got ${result.periodDays} d (${periodErrorMinutes.toFixed(2)} min error)`);
-  assert.ok(result.eventCount >= 2, "the reported period must be supported by multiple observed events");
+  assert.ok(result.eventCount >= 60,
+    "the long Q6 baseline should recover a substantial fraction of Kepler-10 b's observed transit events");
   assert.ok(result.snr > 20 && result.snr < 200,
     "the uncertainty-weighted BLS statistic should remain finite and physically meaningful for the real FITS errors");
   assert.ok(result.depthUncertainty < result.depthFraction,
