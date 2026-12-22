@@ -100,17 +100,30 @@ export async function downloadMastProduct(product, signal) {
 }
 export async function searchExoplanetArchive(target, signal) {
   const clean = String(target || "").trim();
-  const tic = clean.match(/^(?:TIC\s*)?(\d{5,14})$/i);
-  const toi = clean.match(/^TOI[-\s]?(\d{1,6}(?:\.\d{1,2})?)$/i);
-  const columns = "toi,tid,tfopwg_disp,pl_orbper,pl_trandurh,pl_trandep,pl_rade,st_rad,pl_tranmid";
+  const tic = clean.match(/^(?:TIC\\s*)?(\\d{5,14})$/i);
+  const toi = clean.match(/^TOI[-\\s]?(\\d{1,6}(?:\\.\\d{1,2})?)$/i);
+  const kic = clean.match(/^(?:KIC\\s*)?(\\d{5,12})$/i);
   let query = null;
-  if (tic) query = "select " + columns + " from toi where tid = " + tic[1] + " order by toi";
-  else if (toi) query = "select " + columns + " from toi where toi = " + toi[1];
-  else return { rows: [], label: "No TOI lookup for this target identifier." };
+  let label = "";
+  if (tic) {
+    const columns = "toi,tid,tfopwg_disp,pl_orbper,pl_trandurh,pl_trandep,pl_rade,st_rad,pl_tranmid";
+    query = "select " + columns + " from toi where tid = " + tic[1] + " order by toi";
+    label = "NASA Exoplanet Archive — TESS Objects of Interest";
+  } else if (toi) {
+    const columns = "toi,tid,tfopwg_disp,pl_orbper,pl_trandurh,pl_trandep,pl_rade,st_rad,pl_tranmid";
+    query = "select " + columns + " from toi where toi = " + toi[1];
+    label = "NASA Exoplanet Archive — TESS Objects of Interest";
+  } else if (kic) {
+    const columns = "kepid,kepoi_name,koi_disposition,koi_period,koi_duration,koi_depth,koi_prad";
+    query = "select " + columns + " from q1_q17_dr25_koi where kepid = " + kic[1] + " order by kepoi_name";
+    label = "NASA Exoplanet Archive — Kepler Objects of Interest (DR25)";
+  } else {
+    return { rows: [], label: "Enter a TIC ID, KIC ID or TOI number to cross-check this target." };
+  }
 
   const url = EXOPLANET_TAP + "?query=" + encodeURIComponent(query) + "&format=json";
   const response = await fetch(url, { mode: "cors", credentials: "omit", signal });
   if (!response.ok) throw new Error("NASA Exoplanet Archive lookup failed with HTTP " + response.status + ".");
   const rows = await response.json();
-  return { rows: Array.isArray(rows) ? rows : [], label: "NASA Exoplanet Archive — TESS Objects of Interest" };
+  return { rows: Array.isArray(rows) ? rows : [], label };
 }
