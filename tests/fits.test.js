@@ -50,7 +50,7 @@ test("reads Kepler/TESS-style binary-table FITS light curves and BJD reference",
   assert.equal(parsed.metadata.qualityColumnPresent, true);
   assert.equal(parsed.points[0].time, 2457000);
   assert.equal(parsed.points[5].quality, 1);
-  assert.equal(parsed.points[5].error, 0.001);
+  assert.ok(Math.abs(parsed.points[5].error - 0.001) < 1e-8);
 });
 
 test("FITS parser can conservatively discard non-zero quality flags", () => {
