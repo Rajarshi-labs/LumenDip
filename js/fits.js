@@ -3,6 +3,16 @@
 const BLOCK_SIZE = 2880;
 const CARD_SIZE = 80;
 
+function paddedDataEnd(start, bytes, limit) {
+  if (!Number.isSafeInteger(bytes) || bytes < 0) {
+    throw new Error("Invalid FITS HDU data size in header.");
+  }
+  const end = start + Math.ceil(bytes / BLOCK_SIZE) * BLOCK_SIZE;
+  if (!Number.isSafeInteger(end) || end > limit) {
+    throw new Error("Truncated FITS file: an HDU data block extends beyond the end of the file.");
+  }
+  return end;
+}
 function readHeader(view, start) {
   const cards = {};
   let offset = start;
@@ -118,10 +128,19 @@ export function parseFitsLightCurve(buffer, options = {}) {
   let cursor = 0;
   const primary = readHeader(view, cursor);
   const primaryHeader = primary.header;
-  let dataOffset = primary.dataOffset;
-  const primaryBytes = Number(primaryHeader.NAXIS || 0) === 0 ? 0 :
-    Math.abs(Number(primaryHeader.BITPIX || 8)) / 8 * Object.keys(primaryHeader).filter((key) => /^NAXIS\d+$/.test(key)).reduce((size, key) => size * Number(primaryHeader[key]), 1);
-  cursor = dataOffset + Math.ceil(primaryBytes / BLOCK_SIZE) * BLOCK_SIZE;
+  const dataOffset = primary.dataOffset;
+  const primaryAxes = Object.keys(primaryHeader)
+    .filter((key) => /^NAXIS\d+$/.test(key))
+    .map((key) => Number(primaryHeader[key]));
+  const primaryPixels = Number(primaryHeader.NAXIS || 0) === 0
+    ? 0
+    : primaryAxes.reduce((size, value) => size * value, 1);
+  const primaryGroupCount = Number(primaryHeader.GCOUNT ?? 1);
+  const primaryParameterCount = Number(primaryHeader.PCOUNT ?? 0);
+  const primaryBytes = (
+    Math.abs(Number(primaryHeader.BITPIX || 8)) / 8 * primaryPixels + primaryParameterCount
+  ) * primaryGroupCount;
+  cursor = paddedDataEnd(dataOffset, primaryBytes, view.byteLength);
 
   let chosen = null;
   while (cursor + CARD_SIZE <= view.byteLength) {
@@ -130,14 +149,22 @@ export function parseFitsLightCurve(buffer, options = {}) {
     const extension = String(header.XTENSION || "").trim().toUpperCase();
     const naxis1 = Number(header.NAXIS1 || 0);
     const naxis2 = Number(header.NAXIS2 || 0);
-    const pcount = Number(header.PCOUNT || 0);
+    const pcount = Number(header.PCOUNT ?? 0);
+    const gcount = Number(header.GCOUNT ?? 1);
     const fields = Number(header.TFIELDS || 0);
-    const imagePixels = Object.keys(header)
+    const axisValues = Object.keys(header)
       .filter((key) => /^NAXIS\d+$/.test(key))
-      .reduce((size, key) => size * Number(header[key]), 1);
+      .map((key) => Number(header[key]));
+    const imagePixels = Number(header.NAXIS || 0) === 0
+      ? 0
+      : axisValues.reduce((size, value) => size * value, 1);
+    if (![naxis1, naxis2, pcount, gcount].every((value) => Number.isSafeInteger(value) && value >= 0)) {
+      throw new Error("Invalid FITS HDU dimensions or group parameters.");
+    }
     const byteLength = extension === "BINTABLE"
-      ? naxis1 * naxis2 + pcount
-      : Math.abs(Number(header.BITPIX || 8)) / 8 * imagePixels + pcount;
+      ? (naxis1 * naxis2 + pcount) * gcount
+      : (Math.abs(Number(header.BITPIX || 8)) / 8 * imagePixels + pcount) * gcount;
+    const nextHdu = paddedDataEnd(parsed.dataOffset, byteLength, view.byteLength);
     if (extension === "BINTABLE" && naxis1 > 0 && naxis2 > 0 && fields > 0) {
       const layout = finiteColumn(header, fields);
       if (layout.rowBytes !== naxis1) {
@@ -157,7 +184,7 @@ export function parseFitsLightCurve(buffer, options = {}) {
         break;
       }
     }
-    cursor = parsed.dataOffset + Math.ceil(byteLength / BLOCK_SIZE) * BLOCK_SIZE;
+    cursor = nextHdu;
     if (cursor <= parsed.dataOffset) break;
   }
   if (!chosen) throw new Error("No supported TIME plus PDCSAP_FLUX/SAP_FLUX binary table was found in this FITS file.");
