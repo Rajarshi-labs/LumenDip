@@ -21,6 +21,9 @@ function pad(bytes) {
   bytes.copy(output);
   return output;
 }
+function toArrayBuffer(bytes) {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
 function makeFits({ rows = 13, badTimeRow = -1, badQualityRow = 3, apertureValues = [1,0,0,0,1,0,0,0,1], fluxRepeat = 9 } = {}) {
   const rowBytes = 8 + fluxRepeat * 4 + fluxRepeat * 4 + 4;
   const primary = header([
@@ -64,7 +67,7 @@ function makeFits({ rows = 13, badTimeRow = -1, badQualityRow = 3, apertureValue
 }
 
 test("TESSCut parser sums only APERTURE=1 pixels and combines pixel uncertainties", () => {
-  const result = parseTessCutLightCurve(makeFits(), { excludeFlagged: false });
+  const result = parseTessCutLightCurve(toArrayBuffer(makeFits()), { excludeFlagged: false });
   assert.equal(result.points.length, 13);
   assert.equal(result.points[0].flux, 15);
   assert.ok(Math.abs(result.points[0].error - Math.sqrt(3) * 0.1) < 1e-6);
@@ -80,7 +83,7 @@ test("TESSCut parser sums only APERTURE=1 pixels and combines pixel uncertaintie
 });
 
 test("TESSCut parser applies QUALITY filtering and drops invalid cadence times", () => {
-  const result = parseTessCutLightCurve(makeFits({ badTimeRow: 4 }), { excludeFlagged: true });
+  const result = parseTessCutLightCurve(toArrayBuffer(makeFits({ badTimeRow: 4 }), { excludeFlagged: true });
   assert.equal(result.points.length, 11);
   assert.equal(result.metadata.rejectedQualityCount, 1);
   assert.equal(result.metadata.rejectedInvalidCount, 1);
@@ -89,14 +92,14 @@ test("TESSCut parser applies QUALITY filtering and drops invalid cadence times",
 
 test("TESSCut parser rejects files with no aperture pixels", () => {
   assert.throws(
-    () => parseTessCutLightCurve(makeFits({ apertureValues: Array(9).fill(0) })),
+    () => parseTessCutLightCurve(toArrayBuffer(makeFits({ apertureValues: Array(9).fill(0) }))),
     /no pixels marked for photometry/
   );
 });
 
 test("TESSCut parser rejects a mismatch between FLUX vector and aperture dimensions", () => {
   assert.throws(
-    () => parseTessCutLightCurve(makeFits({ fluxRepeat: 8 })),
+    () => parseTessCutLightCurve(toArrayBuffer(makeFits({ fluxRepeat: 8 }))),
     /FLUX vector length does not match/
   );
 });
@@ -104,7 +107,7 @@ test("TESSCut parser rejects a mismatch between FLUX vector and aperture dimensi
 test("TESSCut parser rejects non-FITS and undersampled products", () => {
   assert.throws(() => parseTessCutLightCurve(new ArrayBuffer(100)), /not a valid TESSCut FITS/);
   assert.throws(
-    () => parseTessCutLightCurve(makeFits({ rows: 9 }), { excludeFlagged: false }),
+    () => parseTessCutLightCurve(toArrayBuffer(makeFits({ rows: 9 })), { excludeFlagged: false }),
     /fewer than 10 usable cadences/
   );
 });
