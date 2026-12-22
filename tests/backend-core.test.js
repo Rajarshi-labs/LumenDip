@@ -183,3 +183,20 @@ test("duplicate inverse-variance weights remain finite for extreme valid uncerta
   assert.equal(merged.error, 1e-300);
   assert.ok(Number.isFinite(merged.flux) && Number.isFinite(merged.error));
 });
+
+test("text parsing enforces the configured observation cap before returning a partial curve", () => {
+  const rows = ["time,flux"];
+  for (let index = 0; index < 11; index += 1) rows.push(`${index},1.0`);
+  assert.throws(
+    () => parseLightCurve(rows.join("\n"), { maxPoints: 10 }),
+    /configured point limit of 10/
+  );
+});
+
+test("canonical preparation enforces a shared cap even when callers bypass file parsers", () => {
+  const points = Array.from({ length: 11 }, (_, index) => ({ time: index, flux: 1 }));
+  assert.throws(
+    () => prepareLightCurve(points, { maxPoints: 10 }),
+    /observation limit of 10/
+  );
+});

@@ -28,6 +28,7 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 - Cross-checks KIC IDs against the NASA Exoplanet Archive Kepler Objects of Interest Q1–Q17 DR25 table.
 - Cross-checks TIC IDs and TOI identifiers against the NASA Exoplanet Archive TESS Objects of Interest table.
 - Archive search happens only after the user clicks the search button. Local uploads are not transmitted to MAST or NASA.
+- MAST and Exoplanet Archive requests have a 30-second default timeout, support cancellation, and reject malformed response payloads. MAST FITS downloads enforce the 100 MB limit using `Content-Length` when available and verify the actual downloaded byte length.
 - Includes reproducible real-observation regression benchmarks for Kepler-10 b and Kepler-8 b using public Kepler Q6 and Q1 PDCSAP FITS products.
 
 ### Red-noise bootstrap diagnostic
@@ -106,7 +107,7 @@ time,relative_flux,flux_error,quality
 0.04,1.00021,0.0008,0
 ~~~
 
-Text inputs need at least 10 distinct time/flux observations. Manual files are limited to 100 MB in the UI.
+Text inputs need at least 10 distinct time/flux observations. Imports are limited to 100 MB and one million observations across text, FITS and direct analysis inputs. These limits are enforced below the UI as well as by the file picker.
 
 ## Method and limitations
 

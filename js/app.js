@@ -1,4 +1,5 @@
 import { parseLightCurve } from "./parser.js";
+import { MAX_IMPORT_BYTES } from "./limits.js";
 import { parseFitsLightCurve } from "./fits.js";
 import { AnalysisWorkerClient } from "./analysis-client.js";
 import { foldLightCurve } from "./analysis.js";
@@ -144,7 +145,7 @@ async function loadFile(file) {
   const extension = file.name.split(".").pop().toLowerCase();
   const allowed = ["csv", "txt", "tsv", "dat", "fits", "fit"];
   if (!allowed.includes(extension)) return setStatus("Use CSV, TSV, TXT, DAT or uncompressed FITS files.", "error");
-  if (file.size > 100 * 1024 * 1024) return setStatus("File exceeds the 100 MB browser-analysis limit.", "error");
+  if (file.size > MAX_IMPORT_BYTES) return setStatus("File exceeds the 100 MB browser-analysis limit.", "error");
   const loadId = beginDatasetLoad();
   setStatus("Reading " + file.name + "…");
   try {

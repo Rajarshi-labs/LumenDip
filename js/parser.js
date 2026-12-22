@@ -1,6 +1,15 @@
 // CSV/TSV/TXT/DAT photometry parser with NASA-style metadata columns.
+import { MAX_IMPORT_BYTES, resolveLightCurvePointLimit } from "./limits.js";
 export function parseLightCurve(input, options = {}) {
   if (typeof input !== "string" || !input.trim()) throw new Error("The selected file is empty.");
+  if (input.length > MAX_IMPORT_BYTES) throw new Error("Text light-curve input exceeds the 100 MB import limit.");
+  const maxPoints = resolveLightCurvePointLimit(options.maxPoints);
+  let rawLineCount = 1;
+  for (let index = 0; index < input.length; index += 1) {
+    if (input.charCodeAt(index) === 10 && ++rawLineCount > maxPoints + 10000) {
+      throw new Error("Text light-curve input exceeds the configured row limit of " + maxPoints.toLocaleString() + ".");
+    }
+  }
   const lines = input.replace(/^\uFEFF/, "").split(/\r?\n/);
   const rows = lines.map((line) => line.trim()).filter((line) => line && !line.startsWith("#") && !line.startsWith("//"));
   if (rows.length < 10) throw new Error("At least 10 usable time/flux rows are required.");
@@ -46,6 +55,9 @@ export function parseLightCurve(input, options = {}) {
     if (!Number.isFinite(error) || error <= 0) error = null;
     const rawQuality = qualityIndex >= 0 ? cells[qualityIndex]?.trim() : "";
     const quality = rawQuality && Number.isFinite(Number(rawQuality)) ? Number(rawQuality) : null;
+    if (points.length >= maxPoints) {
+      throw new Error("Text light-curve input exceeds the configured point limit of " + maxPoints.toLocaleString() + ".");
+    }
     points.push({ time, flux, error, quality });
   }
 

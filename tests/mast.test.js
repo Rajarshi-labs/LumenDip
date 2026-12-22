@@ -94,3 +94,62 @@ test("NASA Exoplanet Archive supports TIC-to-TOI lookup", async () => {
   assert.match(query, /tid\s*=\s*307210830/i);
   assert.equal(result.rows[0].toi, 123.01);
 });
+
+
+test("MAST archive calls time out instead of waiting forever", async () => {
+  mockFetch(async () => new Promise(() => {}));
+  await assert.rejects(
+    searchMastLightCurves("KIC 11904151", "KEPLER", undefined, { timeoutMs: 10 }),
+    (error) => error.name === "TimeoutError" && /timed out after 10 ms/i.test(error.message)
+  );
+});
+
+test("MAST archive requests respect caller cancellation", async () => {
+  const controller = new AbortController();
+  mockFetch(async () => new Promise(() => {}));
+  const request = searchMastLightCurves("KIC 11904151", "KEPLER", controller.signal, { timeoutMs: 1000 });
+  controller.abort();
+  await assert.rejects(request, (error) => error.name === "AbortError");
+});
+
+test("MAST rejects malformed successful payloads instead of treating them as empty results", async () => {
+  mockFetch(async () => ({ ok: true, json: async () => ({ status: "COMPLETE", data: {} }) }));
+  await assert.rejects(
+    searchMastLightCurves("KIC 11904151", "KEPLER"),
+    /data field must be an array/
+  );
+});
+
+test("MAST download rejects oversized Content-Length before reading the body", async () => {
+  mockFetch(async () => ({
+    ok: true,
+    headers: { get: (name) => name.toLowerCase() === "content-length" ? String(100 * 1024 * 1024 + 1) : null },
+    arrayBuffer: async () => { throw new Error("body should not be read"); }
+  }));
+  await assert.rejects(
+    downloadMastProduct({ dataURI: "mast:KEPLER/test.fits" }),
+    /exceeds the 100 MB import limit/
+  );
+});
+
+test("MAST download rejects malformed product URIs before making a network request", async () => {
+  let requested = false;
+  mockFetch(async () => { requested = true; throw new Error("unexpected request"); });
+  await assert.rejects(downloadMastProduct({ dataURI: "https://example.invalid/file" }), /valid downloadable data URI/);
+  assert.equal(requested, false);
+});
+
+
+test("NASA Exoplanet Archive requests time out and validate the JSON shape", async () => {
+  mockFetch(async () => new Promise(() => {}));
+  await assert.rejects(
+    searchExoplanetArchive("KIC 11904151", undefined, { timeoutMs: 10 }),
+    (error) => error.name === "TimeoutError"
+  );
+
+  mockFetch(async () => ({ ok: true, json: async () => ({ rows: [] }) }));
+  await assert.rejects(
+    searchExoplanetArchive("KIC 11904151"),
+    /JSON array was expected/
+  );
+});

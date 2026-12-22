@@ -1,22 +1,91 @@
+import {
+  DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
+  MAX_IMPORT_BYTES,
+  resolveRemoteRequestTimeout
+} from "./limits.js";
+
 const MAST_INVOKE = "https://mast.stsci.edu/api/v0/invoke";
 const MAST_DOWNLOAD = "https://mast.stsci.edu/api/v0.1/Download/file";
 const EXOPLANET_TAP = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync";
 
-async function mastRequest(request, signal) {
-  const response = await fetch(MAST_INVOKE, {
-    method: "POST",
-    mode: "cors",
-    credentials: "omit",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" },
-    body: new URLSearchParams({ request: JSON.stringify(request) }),
-    signal
+function abortError(message = "Archive request was cancelled.") {
+  const error = new Error(message);
+  error.name = "AbortError";
+  return error;
+}
+
+function withRequestTimeout(signal, timeoutMs, label, operation) {
+  const controller = new AbortController();
+  const timeout = resolveRemoteRequestTimeout(timeoutMs);
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer = null;
+    const cleanup = () => {
+      if (timer !== null) clearTimeout(timer);
+      signal?.removeEventListener("abort", onCallerAbort);
+    };
+    const finish = (handler, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      handler(value);
+    };
+    const onCallerAbort = () => {
+      controller.abort();
+      finish(reject, abortError());
+    };
+
+    if (signal?.aborted) {
+      onCallerAbort();
+      return;
+    }
+    signal?.addEventListener("abort", onCallerAbort, { once: true });
+    timer = setTimeout(() => {
+      controller.abort();
+      const error = new Error(label + " timed out after " + timeout + " ms.");
+      error.name = "TimeoutError";
+      finish(reject, error);
+    }, timeout);
+
+    Promise.resolve()
+      .then(() => settled ? undefined : operation(controller.signal))
+      .then((value) => finish(resolve, value), (error) => finish(reject, error));
   });
-  if (!response.ok) throw new Error("MAST request failed with HTTP " + response.status + ".");
-  const payload = await response.json();
-  if (payload.status && payload.status !== "COMPLETE") {
-    throw new Error(payload.msg || payload.message || "MAST did not complete the archive query.");
-  }
-  return payload;
+}
+
+async function mastRequest(request, signal, options = {}) {
+  return withRequestTimeout(
+    signal,
+    options.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
+    "MAST archive request",
+    async (requestSignal) => {
+      const response = await fetch(MAST_INVOKE, {
+        method: "POST",
+        mode: "cors",
+        credentials: "omit",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" },
+        body: new URLSearchParams({ request: JSON.stringify(request) }),
+        signal: requestSignal
+      });
+      if (!response.ok) throw new Error("MAST request failed with HTTP " + response.status + ".");
+      let payload;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new Error("MAST returned an invalid JSON response.");
+      }
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new Error("MAST returned an unexpected response.");
+      }
+      if (payload.status && payload.status !== "COMPLETE") {
+        throw new Error(payload.msg || payload.message || "MAST did not complete the archive query.");
+      }
+      if (!Array.isArray(payload.data)) {
+        throw new Error("MAST returned an unexpected response; the data field must be an array.");
+      }
+      return payload;
+    }
+  );
 }
 function targetPatterns(target) {
   const clean = target.trim();
@@ -29,7 +98,7 @@ function targetPatterns(target) {
   if (tic) return ["%TIC " + tic[1] + "%", "%tic" + tic[1] + "%", "%" + tic[1] + "%"];
   return ["%" + clean.replace(/[%_]/g, "") + "%"];
 }
-export async function searchMastLightCurves(target, mission = "ALL", signal) {
+export async function searchMastLightCurves(target, mission = "ALL", signal, options = {}) {
   const query = String(target || "").trim();
   if (query.length < 3) throw new Error("Enter a target name, KIC ID or TIC ID.");
   const collections = mission === "ALL" ? ["Kepler", "K2", "TESS"] :
@@ -49,8 +118,8 @@ export async function searchMastLightCurves(target, mission = "ALL", signal) {
       },
       pagesize: 30,
       page: 1
-    }, signal);
-    for (const observation of (result.data || [])) {
+    }, signal, options);
+    for (const observation of result.data) {
       if (!all.some((item) => String(item.obsid) === String(observation.obsid))) all.push(observation);
     }
     if (all.length >= 30) break;
@@ -60,15 +129,18 @@ export async function searchMastLightCurves(target, mission = "ALL", signal) {
   }
   return all.slice(0, 30);
 }
-export async function getMastLightCurveProducts(observation, signal) {
+export async function getMastLightCurveProducts(observation, signal, options = {}) {
+  if (!observation || observation.obsid === null || observation.obsid === undefined || String(observation.obsid).trim() === "") {
+    throw new Error("A valid MAST observation identifier is required.");
+  }
   const result = await mastRequest({
     service: "Mast.Caom.Products",
     format: "json",
     params: { obsid: observation.obsid },
     pagesize: 100,
     page: 1
-  }, signal);
-  const products = (result.data || []).filter((product) => {
+  }, signal, options);
+  const products = result.data.filter((product) => {
     const filename = String(product.productFilename || "").toLowerCase();
     const subgroup = String(product.productSubGroupDescription || "").toUpperCase();
     return filename.endsWith(".fits") && (subgroup === "LC" || /_lc_/.test(filename) || /light.?curve/i.test(filename));
@@ -80,25 +152,41 @@ export async function getMastLightCurveProducts(observation, signal) {
     return ap - bp;
   });
 }
-export async function downloadMastProduct(product, signal) {
-  const uri = product.dataURI || product.dataUri;
-  if (!uri) throw new Error("MAST product did not include a downloadable data URI.");
-  const response = await fetch(MAST_DOWNLOAD, {
-    method: "POST",
-    mode: "cors",
-    credentials: "omit",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ uri }),
-    signal
-  });
-  if (!response.ok) throw new Error("MAST FITS download failed with HTTP " + response.status + ".");
-  const buffer = await response.arrayBuffer();
-  if (buffer.byteLength < 2880 || buffer.byteLength > 100 * 1024 * 1024) {
-    throw new Error("The downloaded FITS file has an unexpected size.");
+export async function downloadMastProduct(product, signal, options = {}) {
+  const uri = product?.dataURI || product?.dataUri;
+  if (typeof uri !== "string" || !/^mast:[^\s]+$/i.test(uri)) {
+    throw new Error("MAST product did not include a valid downloadable data URI.");
   }
-  return buffer;
+  return withRequestTimeout(
+    signal,
+    options.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
+    "MAST FITS download",
+    async (requestSignal) => {
+      const response = await fetch(MAST_DOWNLOAD, {
+        method: "POST",
+        mode: "cors",
+        credentials: "omit",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ uri }),
+        signal: requestSignal
+      });
+      if (!response.ok) throw new Error("MAST FITS download failed with HTTP " + response.status + ".");
+      const contentLength = Number(response.headers?.get?.("content-length"));
+      if (Number.isFinite(contentLength) && contentLength > MAX_IMPORT_BYTES) {
+        throw new Error("The downloaded FITS file exceeds the 100 MB import limit.");
+      }
+      const buffer = await response.arrayBuffer();
+      if (buffer.byteLength < 2880) {
+        throw new Error("The downloaded FITS file is too small to contain a valid FITS header.");
+      }
+      if (buffer.byteLength > MAX_IMPORT_BYTES) {
+        throw new Error("The downloaded FITS file exceeds the 100 MB import limit.");
+      }
+      return buffer;
+    }
+  );
 }
-export async function searchExoplanetArchive(target, signal) {
+export async function searchExoplanetArchive(target, signal, options = {}) {
   const clean = String(target || "").trim();
   const tic = clean.match(/^(?:TIC\s*)?(\d{5,14})$/i);
   const toi = clean.match(/^TOI[-\s]?(\d{1,6}(?:\.\d{1,2})?)$/i);
@@ -122,8 +210,24 @@ export async function searchExoplanetArchive(target, signal) {
   }
 
   const url = EXOPLANET_TAP + "?query=" + encodeURIComponent(query) + "&format=json";
-  const response = await fetch(url, { mode: "cors", credentials: "omit", signal });
-  if (!response.ok) throw new Error("NASA Exoplanet Archive lookup failed with HTTP " + response.status + ".");
-  const rows = await response.json();
-  return { rows: Array.isArray(rows) ? rows : [], label };
+  const rows = await withRequestTimeout(
+    signal,
+    options.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
+    "NASA Exoplanet Archive request",
+    async (requestSignal) => {
+      const response = await fetch(url, { mode: "cors", credentials: "omit", signal: requestSignal });
+      if (!response.ok) throw new Error("NASA Exoplanet Archive lookup failed with HTTP " + response.status + ".");
+      let payload;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new Error("NASA Exoplanet Archive returned an invalid JSON response.");
+      }
+      if (!Array.isArray(payload)) {
+        throw new Error("NASA Exoplanet Archive returned an unexpected response; a JSON array was expected.");
+      }
+      return payload;
+    }
+  );
+  return { rows, label };
 }
