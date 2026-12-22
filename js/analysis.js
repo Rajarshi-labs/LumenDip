@@ -269,7 +269,8 @@ function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}
     blockResults.push({
       blockLengthObservations: blockLength,
       exceedances,
-      trials,
+      surrogates: trials,
+      exceedances,
       exceedanceRate: (exceedances + 1) / (trials + 1),
       resolution: 1 / (trials + 1)
     });
@@ -390,7 +391,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     ? assessEclipsingBinarySignatures(points, best, robustNoise, highMedian)
     : { flags: [], oddEvenDepthSigma: null, secondaryDepth: null, secondaryDepthSigma: null };
   const nullDiagnostic = hasRepeatedTransit
-    ? estimateBlockBootstrapFalseAlarm(searchPoints, robustNoise, highMedian, options)
+    ? estimateMovingBlockExceedanceRate(searchPoints, robustNoise, highMedian, options)
     : null;
   // Do not promote a signal when the red-noise diagnostic was skipped or
   // could not be estimated. Missing significance evidence is not a pass.
