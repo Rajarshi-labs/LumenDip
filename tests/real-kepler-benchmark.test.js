@@ -37,7 +37,7 @@ test("real Kepler-10 Q6 FITS: verifies provenance, QUALITY filtering and recover
     excludeFlagged: true,
     oversample: 5,
     maxPeriodTrials: 3500,
-    falseAlarmTrials: 0
+    bootstrapTrialsPerBlock: 0
   });
 
   assert.equal(result.pointCount, 3805, "only SAP_QUALITY = 0 observations should be used");
