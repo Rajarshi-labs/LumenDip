@@ -1,6 +1,7 @@
 // Canonical observation preparation shared by every photometry input path.
 // It validates, quality-filters, sorts and merges repeated timestamps before
 // normalization or period search.
+import { resolveLightCurvePointLimit } from "./limits.js";
 
 function validUncertainty(value) {
   const error = Number(value);
@@ -50,6 +51,10 @@ function mergeDuplicate(previous, next) {
 
 export function prepareLightCurve(inputPoints, options = {}) {
   if (!Array.isArray(inputPoints)) throw new Error("Observations must be supplied as an array.");
+  const maxPoints = resolveLightCurvePointLimit(options.maxPoints);
+  if (inputPoints.length > maxPoints) {
+    throw new Error("Light curve exceeds the configured observation limit of " + maxPoints.toLocaleString() + ".");
+  }
   const excludeFlagged = options.excludeFlagged !== false;
   const valid = [];
   let rejectedInvalidCount = 0;
