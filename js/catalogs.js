@@ -212,8 +212,20 @@ export async function searchGaiaDR3(raDegrees, decDegrees, signal, options = {})
       if (!response.ok) {
         throw new Error("MAST Gaia DR3 catalog query failed with HTTP " + response.status + ".");
       }
+      let body;
       try {
-        return await response.json();
+        body = await response.text();
+      } catch {
+        throw new Error("MAST Gaia DR3 response body could not be read.");
+      }
+      // Gaia source_id is a 64-bit identifier. Preserve unquoted integer
+      // tokens as strings before JSON.parse so JavaScript cannot round them.
+      const losslessBody = body.replace(
+        /("source_id"\\s*:\\s*)(\\d{16,})(?=\\s*[,}])/g,
+        '$1"$2"'
+      );
+      try {
+        return JSON.parse(losslessBody);
       } catch {
         throw new Error("MAST Gaia DR3 returned invalid JSON.");
       }
