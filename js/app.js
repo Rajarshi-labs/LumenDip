@@ -54,6 +54,11 @@ function render() {
       "It is a target-specific regression check, not a blind discovery or planet confirmation.");
   }
   if (state.metadata?.fluxColumn) notes.push("Flux column: " + state.metadata.fluxColumn + ".");
+  if (state.metadata?.timeUnit) notes.push("Time reference: " + state.metadata.timeUnit + ".");
+  if (state.metadata?.timeSystem && state.metadata.timeSystem !== "UNKNOWN") {
+    notes.push("Declared time system: " + state.metadata.timeSystem + ".");
+  }
+  if (state.metadata?.timeSystemWarning) notes.push("Time-system warning: " + state.metadata.timeSystemWarning);
   if (a?.rejectedQualityCount) notes.push(a.rejectedQualityCount.toLocaleString() + " flagged points excluded.");
   if (a?.eclipsingBinaryFlags?.length) {
     if (a.eclipsingBinaryFlags.includes("ODD_EVEN_DEPTH_MISMATCH")) {
