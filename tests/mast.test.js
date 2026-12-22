@@ -32,7 +32,7 @@ test("MAST search sends documented CAOM filters and deduplicates target matches"
   assert.equal(results.length, 1);
   assert.equal(requests.length, 3);
   assert.equal(requests[0].service, "Mast.Caom.Filtered");
-  assert.ok(requests[0].params.filters.some((filter) => filter.paramName === "target_name" && filter.freeText.includes("kplr0011904151")));
+  assert.ok(requests[0].params.filters.some((filter) => filter.paramName === "target_name" && filter.freeText.includes("kplr011904151")));
   assert.deepEqual(requests[0].params.filters.find((filter) => filter.paramName === "obs_collection").values, ["Kepler"]);
 });
 
