@@ -78,11 +78,12 @@ function fakeFits() {
   Buffer.from("SIMPLE  =").copy(bytes);
   return bytes;
 }
-function mockResponse(body, contentType = "application/zip", status = 200) {
+function mockResponse(body, contentType = "application/zip", status = 200, responseUrl = null) {
   const bytes = body instanceof Uint8Array ? body : new Uint8Array(body);
   return {
     ok: status >= 200 && status < 300,
     status,
+    url: responseUrl,
     headers: { get: (name) => name.toLowerCase() === "content-type" ? contentType : null },
     body: new ReadableStream({
       start(controller) {
@@ -164,6 +165,19 @@ test("TESSCut archive extractor rejects unsafe names, corrupt CRC and unsupporte
 
   const unsupported = await makeZip([{ name: "pixel.fits", data: fakeFits() }], "unsupported");
   await assert.rejects(extractTessCutZip(unsupported), /unsupported compression method/);
+});
+
+
+test("TESSCut accepts the official STScI public-data S3 redirect", async () => {
+  const archive = await makeZip([{ name: "pixel.fits", data: fakeFits() }]);
+  globalThis.fetch = async () => mockResponse(
+    archive,
+    "application/zip",
+    200,
+    "https://stpubdata.s3.amazonaws.com/tesscut/pixel.zip"
+  );
+  const result = await downloadTessCutCutout(120, -20, 7);
+  assert.equal(result.files.length, 1);
 });
 
 test("TESSCut rejects empty sectors and unexpected JSON responses", async () => {
