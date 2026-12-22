@@ -232,3 +232,40 @@ test("FITS parser rejects a light-curve table above the configured row cap", () 
     /configured row limit of 10/
   );
 });
+
+function makeUnsafe64BitFits() {
+  const primary = makeHeader([
+    ["SIMPLE", true], ["BITPIX", 8], ["NAXIS", 0], ["EXTEND", true], ["BJDREFI", 2457000]
+  ]);
+  const count = 12;
+  const rowLength = 24;
+  const extension = makeHeader([
+    ["XTENSION", "BINTABLE"], ["BITPIX", 8], ["NAXIS", 2], ["NAXIS1", rowLength],
+    ["NAXIS2", count], ["PCOUNT", 0], ["GCOUNT", 1], ["TFIELDS", 4],
+    ["TTYPE1", "TIME"], ["TFORM1", "1K"],
+    ["TTYPE2", "PDCSAP_FLUX"], ["TFORM2", "1D"],
+    ["TTYPE3", "PDCSAP_FLUX_ERR"], ["TFORM3", "1E"],
+    ["TTYPE4", "QUALITY"], ["TFORM4", "1J"]
+  ]);
+  const dataLength = Math.ceil(count * rowLength / 2880) * 2880;
+  const buffer = new ArrayBuffer(primary.length + extension.length + dataLength);
+  new Uint8Array(buffer).set(primary, 0);
+  new Uint8Array(buffer).set(extension, primary.length);
+  const view = new DataView(buffer);
+  const dataStart = primary.length + extension.length;
+  for (let row = 0; row < count; row += 1) {
+    const offset = dataStart + row * rowLength;
+    view.setBigInt64(offset, BigInt(Number.MAX_SAFE_INTEGER) + 1n + BigInt(row), false);
+    view.setFloat64(offset + 8, 1, false);
+    view.setFloat32(offset + 16, 0.001, false);
+    view.setInt32(offset + 20, 0, false);
+  }
+  return buffer;
+}
+
+test("rejects 64-bit FITS integer values that cannot be represented exactly", () => {
+  assert.throws(
+    () => parseFitsLightCurve(makeUnsafe64BitFits(), { excludeFlagged: false }),
+    /exceeds JavaScript's safe integer precision/
+  );
+});
