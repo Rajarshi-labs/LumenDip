@@ -15,7 +15,7 @@ function toArrayBuffer(buffer) {
   return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
 }
 
-test("physical limb-darkened transit fit improves the real Kepler-10 Q6 residuals", () => {
+test("physical limb-darkened transit fit improves the real Kepler-10 Q6 residuals", (t) => {
   const bytes = readFileSync(FIXTURE);
   assert.equal(createHash("sha256").update(bytes).digest("hex"), EXPECTED_SHA256);
   const parsed = parseFitsLightCurve(toArrayBuffer(bytes), { excludeFlagged: false });
@@ -46,6 +46,19 @@ test("physical limb-darkened transit fit improves the real Kepler-10 Q6 residual
   assert.ok(fit.objectiveWeightedMeanSquare < fit.noTransitWeightedMeanSquare * 0.8,
     "the physical model should improve the real transit-window fit over a flat no-transit baseline");
   assert.match(fit.uncertaintyStatus, /Conditional/);
+  t.diagnostic("Kepler-10 b physical fit: " + JSON.stringify({
+    periodDaysHeldFixed: fit.periodDays,
+    radiusRatio: Number(fit.fittedParameters.radiusRatio.toFixed(6)),
+    impactParameter: Number(fit.fittedParameters.impactParameter.toFixed(4)),
+    scaledSemiMajorAxis: Number(fit.fittedParameters.scaledSemiMajorAxis.toFixed(4)),
+    epoch: Number(fit.fittedParameters.epoch.toFixed(6)),
+    converged: fit.converged,
+    iterations: fit.iterations,
+    residualRmsPpm: Number((fit.residualRms * 1e6).toFixed(2)),
+    weightedMse: Number(fit.objectiveWeightedMeanSquare.toFixed(6)),
+    flatBaselineMse: Number(fit.noTransitWeightedMeanSquare.toFixed(6)),
+    conditionalUncertainties: fit.conditionalUncertainties
+  }));
   if (fit.conditionalUncertainties) {
     assert.ok(Object.values(fit.conditionalUncertainties).every((value) =>
       Number.isFinite(value) && value > 0
@@ -54,7 +67,7 @@ test("physical limb-darkened transit fit improves the real Kepler-10 Q6 residual
   }
 });
 
-test("physical limb-darkened transit fit improves the real Kepler-8 Q1 residuals", () => {
+test("physical limb-darkened transit fit improves the real Kepler-8 Q1 residuals", (t) => {
   const bytes = readFileSync(KEPLER8_FIXTURE);
   assert.equal(createHash("sha256").update(bytes).digest("hex"), KEPLER8_SHA256);
   const parsed = parseFitsLightCurve(toArrayBuffer(bytes), { excludeFlagged: false });
@@ -86,4 +99,17 @@ test("physical limb-darkened transit fit improves the real Kepler-8 Q1 residuals
     "the physical model should explain the deep Kepler-8 transit better than a flat baseline");
   assert.ok(fit.residualRms < 0.002);
   assert.match(fit.uncertaintyStatus, /Conditional/);
+  t.diagnostic("Kepler-8 b physical fit: " + JSON.stringify({
+    periodDaysHeldFixed: fit.periodDays,
+    radiusRatio: Number(fit.fittedParameters.radiusRatio.toFixed(6)),
+    impactParameter: Number(fit.fittedParameters.impactParameter.toFixed(4)),
+    scaledSemiMajorAxis: Number(fit.fittedParameters.scaledSemiMajorAxis.toFixed(4)),
+    epoch: Number(fit.fittedParameters.epoch.toFixed(6)),
+    converged: fit.converged,
+    iterations: fit.iterations,
+    residualRmsPpm: Number((fit.residualRms * 1e6).toFixed(2)),
+    weightedMse: Number(fit.objectiveWeightedMeanSquare.toFixed(6)),
+    flatBaselineMse: Number(fit.noTransitWeightedMeanSquare.toFixed(6)),
+    conditionalUncertainties: fit.conditionalUncertainties
+  }));
 });
