@@ -1,6 +1,6 @@
 # LumenDip
 
-LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepler/K2/TESS-style light curves, searches for repeated transit-like dimming with a weighted, phase-binned Box Least Squares (BLS) approximation with a multi-scale residual block-bootstrap diagnostic and basic eclipsing-binary consistency checks, and plots both the time series and the phase-folded signal.
+LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepler/K2/TESS-style light curves, searches for repeated transit-like dimming with a weighted, phase-binned Box Least Squares (BLS) approximation with calibrated robust noise estimation, optional gap-aware detrending and a multi-scale residual block-bootstrap diagnostic and basic eclipsing-binary consistency checks, and plots both the time series and the phase-folded signal.
 
 **Scientific status:** LumenDip is an educational and research-prototyping tool. It is not a validated planet-confirmation pipeline, does not use an AI/ML classifier, and must not be used to announce a confirmed exoplanet. Its outputs are transit-search candidates for further vetting.
 
@@ -30,9 +30,9 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 
 ### Red-noise bootstrap diagnostic
 
-When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks of 6, 12 and 24 cadences within uninterrupted observing segments. It searches each surrogate on the same coarse BLS grid and reports the **largest** small-sample-corrected exceedance rate across the three block lengths. The browser runs 24 surrogates per block length (72 in total); the per-scale resolution is 4%.
+When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks of 6, 12 and 24 sampled observations independently within uninterrupted observing segments. It searches each surrogate on the same coarse BLS grid and reports the **largest** small-sample-corrected exceedance rate across the three block lengths. The browser runs 24 surrogates per block length (72 in total); the per-scale resolution is 4%. For datasets above the bootstrap point limit, the sampled series is uniformly downsampled and the result records that stride; block lengths are then in sampled-observation units, not raw mission cadences.
 
-**This exceedance rate is not a calibrated false-alarm probability.** The block bootstrap preserves short-timescale correlation within the tested block lengths, but it cannot guarantee preservation of long-timescale stellar variability or all instrument systematics. Its result is a conservative diagnostic across three chosen block sizes, not a formal false-alarm probability. The 7.1σ screening threshold is also a heuristic. LumenDip withholds the candidate-screening label if the bootstrap is disabled, under-sampled or otherwise unavailable.
+**This exceedance rate is not a calibrated false-alarm probability.** The block bootstrap preserves short-timescale correlation within the tested sampled-observation block lengths and keeps observing segments separate, but it cannot guarantee preservation of long-timescale stellar variability or all instrument systematics. Its result is a conservative diagnostic across three chosen block sizes, not a formal false-alarm probability. The 7.1σ screening threshold is also a heuristic. LumenDip withholds the candidate-screening label if the bootstrap is disabled, under-sampled or otherwise unavailable.
 
 ### Real-data regression benchmarks
 
@@ -136,7 +136,11 @@ A production scientific workflow would still need, at minimum:
 - js/parser.js: CSV/TSV/TXT/DAT parser
 - js/fits.js: supported FITS binary-table reader
 - js/mast.js: MAST archive and NASA Exoplanet Archive requests
-- js/analysis.js: weighted phase-binned BLS, multi-scale residual bootstrap and basic eclipsing-binary consistency checks
+- js/analysis.js: weighted phase-binned BLS, multi-scale segment-preserving residual bootstrap and basic eclipsing-binary consistency checks
+- js/statistics.js: calibrated robust noise estimates and segment-preserving moving-block resampling
+- js/data-preparation.js: canonical quality filtering, sorting and duplicate-cadence merging
+- js/detrend.js: opt-in gap-aware robust running-median detrending with optional transit protection
+- js/analysis-client.js: cancellable single-flight Web Worker lifecycle
 - js/analysis-worker.js: off-main-thread analysis
 - js/chart.js: dependency-free Canvas plots
 - js/app.js: UI, uploads, NASA archive workflows and rendering
