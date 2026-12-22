@@ -1,4 +1,7 @@
-// Transparent, browser-side transit analysis. This is not an ML classifier.
+// Weighted, phase-binned Box Least Squares (BLS) transit search.
+// Method follows the periodic box model and weighted least-squares objective
+// described by Kovacs, Zucker & Mazeh (2002) and Astropy's BLS documentation.
+// This browser implementation is an approximation, not Astropy-equivalent code.
 export function median(values) {
   if (!values.length) return NaN;
   const sorted = [...values].sort((a, b) => a - b);
@@ -13,157 +16,229 @@ function quantile(values, q) {
 function wrapPhase(value) {
   return ((value % 1) + 1) % 1;
 }
-function countObservedEvents(points, period, epoch, durationFraction, noise, baseline, expectedDepth) {
+function countObservedEvents(points, period, epoch, durationDays, noise, baseline, expectedDepth) {
+  const halfPhase = durationDays / period / 2;
   const byCycle = new Map();
   for (const point of points) {
     const cycle = Math.round((point.time - epoch) / period);
     const phaseDistance = Math.abs(wrapPhase((point.time - epoch) / period + 0.5) - 0.5);
-    if (phaseDistance <= durationFraction / 2) {
+    if (phaseDistance <= halfPhase) {
       if (!byCycle.has(cycle)) byCycle.set(cycle, []);
       byCycle.get(cycle).push(point.normalized);
     }
   }
   let events = 0;
-  for (const samples of byCycle.values()) {
-    if (samples.length < 3) continue;
-    const eventMedian = median(samples);
-    // A phase-window crossing is an event only when that individual cycle
-    // contains a measurable dip, not merely baseline points at the same phase.
-    if (baseline - eventMedian > Math.max(noise * 4, expectedDepth * 0.25, 1e-6)) events += 1;
+  for (const values of byCycle.values()) {
+    if (values.length < 2) continue;
+    const eventMedian = median(values);
+    if (baseline - eventMedian > Math.max(noise * 3, expectedDepth * 0.25, 1e-6)) events += 1;
   }
   return events;
 }
-function searchBoxLeastSquares(points, minPeriod, maxPeriod, noise, baseline) {
-  const span = points[points.length - 1].time - points[0].time;
-  if (!(maxPeriod > minPeriod) || span <= 0) return null;
-  const bins = 120;
-  const trials = 1200;
+function makeWeights(points, noise, baseline) {
+  return points.map((point) => {
+    const sigma = point.error && point.error > 0 ? point.error / Math.abs(baseline) : noise;
+    return 1 / Math.max(1e-12, Math.min(1, sigma * sigma));
+  });
+}
+function evaluatePeriod(points, weights, period, origin, bins, durationsHours, noise) {
+  const sums = new Float64Array(bins);
+  const weightSums = new Float64Array(bins);
+  const counts = new Uint32Array(bins);
+  let totalY = 0, totalWeight = 0;
+  for (let index = 0; index < points.length; index += 1) {
+    const phase = wrapPhase((points[index].time - origin) / period);
+    const bin = Math.min(bins - 1, Math.floor(phase * bins));
+    const weight = weights[index];
+    const weightedFlux = points[index].normalized * weight;
+    sums[bin] += weightedFlux;
+    weightSums[bin] += weight;
+    counts[bin] += 1;
+    totalY += weightedFlux;
+    totalWeight += weight;
+  }
+  if (totalWeight <= 0) return null;
+  const prefixY = new Float64Array(bins * 2 + 1);
+  const prefixW = new Float64Array(bins * 2 + 1);
+  const prefixN = new Uint32Array(bins * 2 + 1);
+  for (let i = 0; i < bins * 2; i += 1) {
+    const j = i % bins;
+    prefixY[i + 1] = prefixY[i] + sums[j];
+    prefixW[i + 1] = prefixW[i] + weightSums[j];
+    prefixN[i + 1] = prefixN[i] + counts[j];
+  }
   let best = null;
-  const origin = points[0].time;
-  for (let trial = 0; trial < trials; trial += 1) {
-    const period = minPeriod + (maxPeriod - minPeriod) * trial / (trials - 1);
-    const sums = new Float64Array(bins);
-    const counts = new Uint32Array(bins);
-    for (const point of points) {
-      const phase = wrapPhase((point.time - origin) / period);
-      const bin = Math.min(bins - 1, Math.floor(phase * bins));
-      sums[bin] += point.normalized;
-      counts[bin] += 1;
-    }
-    const totalSum = sums.reduce((a, b) => a + b, 0);
-    const totalCount = counts.reduce((a, b) => a + b, 0);
-    if (totalCount < 20) continue;
-    for (let width = 1; width <= 10; width += 1) {
-      for (let start = 0; start < bins; start += 1) {
-        let inSum = 0;
-        let inCount = 0;
-        for (let offset = 0; offset < width; offset += 1) {
-          const index = (start + offset) % bins;
-          inSum += sums[index];
-          inCount += counts[index];
-        }
-        const outCount = totalCount - inCount;
-        if (inCount < 3 || outCount < 10) continue;
-        const depth = totalSum / totalCount - inSum / inCount;
-        if (depth <= 0) continue;
-        const score = depth / noise * Math.sqrt(inCount * outCount / totalCount);
-        if (!best || score > best.score) {
-          const centerPhase = wrapPhase((start + width / 2) / bins);
-          const epoch = origin + centerPhase * period;
-          const durationFraction = width / bins;
-          best = { period, epoch, durationFraction, durationDays: period * durationFraction, depth, score };
-        }
+  const maxDurationDays = period * 0.2;
+  for (const hours of durationsHours) {
+    const durationDays = hours / 24;
+    if (durationDays > maxDurationDays || durationDays < noise * 0.5) continue;
+    const width = Math.max(1, Math.min(Math.floor(bins * 0.2), Math.round(durationDays / period * bins)));
+    for (let start = 0; start < bins; start += 1) {
+      const end = start + width;
+      const inY = prefixY[end] - prefixY[start];
+      const inW = prefixW[end] - prefixW[start];
+      const inN = prefixN[end] - prefixN[start];
+      const outW = totalWeight - inW;
+      const outN = points.length - inN;
+      if (inN < 3 || outN < 10 || inW <= 0 || outW <= 0) continue;
+      const inMean = inY / inW;
+      const outMean = (totalY - inY) / outW;
+      const depth = outMean - inMean;
+      if (!(depth > 0)) continue;
+      const depthError = Math.sqrt(1 / inW + 1 / outW);
+      const snr = depth / depthError;
+      if (!best || snr > best.score) {
+        const centerPhase = wrapPhase((start + width / 2) / bins);
+        best = {
+          period,
+          epoch: origin + centerPhase * period,
+          durationDays,
+          durationHours: durationDays * 24,
+          durationFraction: durationDays / period,
+          depth,
+          depthError,
+          score: snr,
+          inTransitCount: inN
+        };
       }
     }
   }
-  if (best) best.events = countObservedEvents(points, best.period, best.epoch, best.durationFraction, noise, baseline, best.depth);
   return best;
 }
+function searchBoxLeastSquares(points, noise, baseline, options = {}) {
+  const span = points[points.length - 1].time - points[0].time;
+  const cadenceDays = median(points.slice(1).map((point, index) => point.time - points[index].time).filter((gap) => gap > 0));
+  const minPeriod = Math.max(Number(options.minPeriodDays) || cadenceDays * 4, cadenceDays * 2.5);
+  const maxPeriod = Math.min(Number(options.maxPeriodDays) || Math.min(span / 2, 30), span / 2);
+  if (!(maxPeriod > minPeriod) || span <= 0) return { best: null, trialCount: 0, gridLimited: false };
+  const minDurationHours = Math.max(0.5, cadenceDays * 24 * 1.25);
+  const durationsHours = [0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 18, 24].filter((hours) => hours >= minDurationHours * 0.8);
+  const searchDurations = durationsHours.length ? durationsHours : [minDurationHours];
+  const weights = makeWeights(points, noise, baseline);
+  const bins = 512;
+  const origin = points[0].time;
+  const lowFrequency = 1 / maxPeriod;
+  const highFrequency = 1 / minPeriod;
+  // Frequency spacing follows the transit-duration / observing-baseline scaling
+  // used by BLS period-grid heuristics. A cap keeps client-side work bounded.
+  const oversample = Math.max(2, Number(options.oversample) || 5);
+  const minimumDurationDays = minDurationHours / 24;
+  const frequencyStep = minimumDurationDays / (oversample * span * maxPeriod);
+  const requestedTrials = Math.max(2, Math.ceil((highFrequency - lowFrequency) / frequencyStep) + 1);
+  const maxTrials = Math.max(250, Math.min(8000, Number(options.maxPeriodTrials) || 3500));
+  const trialCount = Math.min(requestedTrials, maxTrials);
+  const gridLimited = requestedTrials > trialCount;
+  let best = null;
+  let bestFrequency = null;
+  const evaluate = (frequency) => evaluatePeriod(points, weights, 1 / frequency, origin, bins, searchDurations, noise);
 
+  for (let trial = 0; trial < trialCount; trial += 1) {
+    const fraction = trialCount === 1 ? 0 : trial / (trialCount - 1);
+    const frequency = lowFrequency + (highFrequency - lowFrequency) * fraction;
+    const result = evaluate(frequency);
+    if (result && (!best || result.score > best.score)) {
+      best = result;
+      bestFrequency = frequency;
+    }
+  }
+  // Refine around the strongest coarse-grid peak to reduce frequency-grid bias.
+  if (bestFrequency !== null && trialCount > 1) {
+    const step = (highFrequency - lowFrequency) / (trialCount - 1);
+    const refineLow = Math.max(lowFrequency, bestFrequency - step);
+    const refineHigh = Math.min(highFrequency, bestFrequency + step);
+    for (let trial = 0; trial <= 40; trial += 1) {
+      const frequency = refineLow + (refineHigh - refineLow) * trial / 40;
+      const result = evaluate(frequency);
+      if (result && result.score > best.score) {
+        best = result;
+        bestFrequency = frequency;
+      }
+    }
+  }
+  if (best) best.events = countObservedEvents(points, best.period, best.epoch, best.durationDays, noise, baseline, best.depth);
+  return { best, trialCount, requestedTrials, gridLimited, durationsHours: searchDurations, frequencyStep };
+}
 export function analyzeLightCurve(inputPoints, options = {}) {
   if (!Array.isArray(inputPoints) || inputPoints.length < 10) throw new Error("At least 10 observations are needed for analysis.");
-  const points = inputPoints
-    .filter((p) => Number.isFinite(p.time) && Number.isFinite(p.flux))
-    .map((p) => ({ ...p }))
+  const validPoints = inputPoints
+    .filter((point) => Number.isFinite(point.time) && Number.isFinite(point.flux) && point.flux !== 0)
+    .map((point) => ({ ...point }))
     .sort((a, b) => a.time - b.time);
-  if (points.length < 10) throw new Error("The dataset does not contain enough valid observations.");
-
-  const times = points.map((p) => p.time);
-  const fluxes = points.map((p) => p.flux);
+  const rejectedQualityCount = options.excludeFlagged === false ? 0 :
+    validPoints.filter((point) => point.quality !== undefined && point.quality !== null && Number(point.quality) !== 0).length;
+  const points = options.excludeFlagged === false ? validPoints :
+    validPoints.filter((point) => point.quality === undefined || point.quality === null || Number(point.quality) === 0);
+  if (points.length < 10) throw new Error("Fewer than 10 observations remain after applying the quality filter.");
+  const times = points.map((point) => point.time);
+  const fluxes = points.map((point) => point.flux);
   const spanDays = times[times.length - 1] - times[0];
   if (!(spanDays > 0)) throw new Error("Observation times must cover a non-zero time interval.");
 
-  // The 75th percentile is used as a robust reference level so a transit does not
-  // pull the baseline down as strongly as the arithmetic mean would.
-  const baseline = quantile(fluxes, 0.75);
-  if (!Number.isFinite(baseline) || baseline === 0) throw new Error("The flux baseline is zero or invalid.");
-  for (const point of points) point.normalized = point.flux / baseline;
+  const referenceFlux = quantile(fluxes, 0.75);
+  if (!Number.isFinite(referenceFlux) || referenceFlux === 0) throw new Error("The flux reference level is zero or invalid.");
+  for (const point of points) point.normalized = point.flux / referenceFlux;
 
-  const center = median(points.map((p) => p.normalized));
-  const upperHalf = points.filter((p) => p.normalized >= center).map((p) => p.normalized);
-  const upperMedian = median(upperHalf);
-  const mad = median(upperHalf.map((value) => Math.abs(value - upperMedian)));
-  const noise = Math.max(1.4826 * (Number.isFinite(mad) ? mad : 0), 1e-7);
-  const gaps = [];
-  for (let i = 1; i < times.length; i += 1) {
-    const gap = times[i] - times[i - 1];
-    if (gap > 0) gaps.push(gap);
-  }
-  const cadenceDays = median(gaps);
-  const minPeriod = Math.max(Number(options.minPeriodDays) || cadenceDays * 4, cadenceDays * 2.5);
-  const requestedMax = Number(options.maxPeriodDays) || Math.min(spanDays / 2, 30);
-  const maxPeriod = Math.min(requestedMax, spanDays / 2);
-  const maxSearchPoints = 30000;
-  const stride = Math.max(1, Math.ceil(points.length / maxSearchPoints));
-  const searchPoints = stride === 1 ? points : points.filter((_, index) => index % stride === 0);
-  const best = searchBoxLeastSquares(searchPoints, minPeriod, maxPeriod, noise, upperMedian);
-
-  const minimum = quantile(points.map((p) => p.normalized), 0.02);
-  const singleDipDepth = Math.max(0, 1 - minimum);
+  const central = median(points.map((point) => point.normalized));
+  const highSide = points.filter((point) => point.normalized >= central).map((point) => point.normalized);
+  const highMedian = median(highSide);
+  const scatter = median(highSide.map((value) => Math.abs(value - highMedian)));
+  const robustNoise = Math.max(1.4826 * (Number.isFinite(scatter) ? scatter : 0), 1e-7);
+  const searchStride = Math.max(1, Math.ceil(points.length / 12000));
+  const searchPoints = searchStride === 1 ? points : points.filter((_, index) => index % searchStride === 0);
+  const search = searchBoxLeastSquares(searchPoints, robustNoise, highMedian, options);
+  const best = search.best;
+  const shallowest = quantile(points.map((point) => point.normalized), 0.02);
+  const singleDipDepth = Math.max(0, highMedian - shallowest);
   const hasRepeatedTransit = Boolean(best && best.events >= 2);
   const depth = hasRepeatedTransit ? best.depth : singleDipDepth;
-  const depthPpm = depth * 1e6;
-  const noisePpm = noise * 1e6;
-  // Use the BLS box-search statistic for repeated events. For one isolated dip,
-  // report only a depth-to-scatter ratio; it is not a periodic detection SNR.
-  const snr = hasRepeatedTransit ? best.score : (depth > 0 ? depth / noise : 0);
-  const events = hasRepeatedTransit ? best.events : (singleDipDepth > noise * 3 ? 1 : 0);
-  const candidate = hasRepeatedTransit && best.score >= 7.1;
+  const eventCount = hasRepeatedTransit ? best.events : (singleDipDepth > robustNoise * 3 ? 1 : 0);
+  const snr = hasRepeatedTransit ? best.score : (depth > 0 ? depth / robustNoise : 0);
+  const candidate = hasRepeatedTransit && snr >= 7.1;
   const stellarRadiusSolar = Math.max(0.05, Number(options.stellarRadiusSolar) || 1);
   const radiusEarth = depth > 0 ? Math.sqrt(depth) * 109.1 * stellarRadiusSolar : null;
+  const gaps = [];
+  for (let index = 1; index < times.length; index += 1) gaps.push(times[index] - times[index - 1]);
+  const cadenceDays = median(gaps.filter((gap) => gap > 0));
 
   return {
-    points: points.map(({ time, flux, normalized, error }) => ({ time, flux, normalized, error: error ?? null })),
+    points: points.map(({ time, flux, normalized, error, quality }) => ({ time, flux, normalized, error: error ?? null, quality: quality ?? null })),
     pointCount: points.length,
+    rejectedQualityCount,
     searchPointCount: searchPoints.length,
     searchWasSampled: searchPoints.length !== points.length,
+    periodTrialCount: search.trialCount,
+    periodGridLimited: search.gridLimited,
+    requestedPeriodTrials: search.requestedTrials || search.trialCount,
     spanDays,
     cadenceDays,
-    baselineFlux: baseline,
+    baselineFlux: referenceFlux,
     depthFraction: depth,
-    depthPpm,
-    noisePpm,
+    depthPpm: depth * 1e6,
+    noisePpm: robustNoise * 1e6,
     snr,
-    eventCount: events,
+    eventCount,
     hasRepeatedTransit,
     candidate,
-    status: candidate ? "Promising periodic transit signal" :
-      hasRepeatedTransit ? "Periodic dip found; below the 7.1σ screening threshold" :
-      events === 1 ? "Single dip only; orbital period cannot yet be established" :
+    status: candidate ? "Promising periodic transit signal — independent vetting required" :
+      hasRepeatedTransit ? "Repeating transit-like dip found; inspect the signal and window function" :
+      eventCount === 1 ? "Single dip only; orbital period cannot be established" :
       "No convincing repeated transit found",
     periodDays: hasRepeatedTransit ? best.period : null,
     epoch: hasRepeatedTransit ? best.epoch : null,
-    durationHours: hasRepeatedTransit ? best.durationDays * 24 : null,
+    durationHours: hasRepeatedTransit ? best.durationHours : null,
+    depthUncertainty: hasRepeatedTransit ? best.depthError : null,
     radiusEarth,
     stellarRadiusSolar,
-    bestPeriodScore: best ? best.score : null
+    bestPeriodScore: best ? best.score : null,
+    bestDurationHours: best ? best.durationHours : null,
+    durationsSearchedHours: search.durationsHours || [],
+    frequencyStep: search.frequencyStep || null
   };
 }
-
 export function foldLightCurve(points, period, epoch) {
   if (!(period > 0)) return [];
   return points.map((point) => ({
-    phase: wrapPhase((point.time - epoch) / period),
+    phase: wrapPhase((point.time - epoch) / period + 0.5) - 0.5,
     normalized: point.normalized ?? point.flux,
     time: point.time
   })).sort((a, b) => a.phase - b.phase);
