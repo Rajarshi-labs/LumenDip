@@ -93,7 +93,8 @@ npm test runs JavaScript syntax checks and Node regression tests covering:
 - FITS scalar science fields with auxiliary vector/text columns, TSCAL/TZERO/TNULL, TIMEZERO, BJD/JD/MJD references, column-specific time units, TDB provenance and truncated-HDU rejection.
 - Real-noise injection recovery across a 16-case period/depth/duration matrix with a Wilson interval, eclipsing-binary odd/even and secondary-eclipse controls, time-scrambled negative controls and candidate-screening safeguards.
 - Worker lifecycle, superseded-request cancellation, local fallback cancellation and MAST request-race handling.
-- MAST and NASA Exoplanet Archive request contracts, plus main-page asset wiring.
+- MAST observation/product and streamed-download contracts; NASA KIC/TIC/TOI and named-system alias lookup; PSCompPars host/planet queries; Gaia DR3 cone-search request/response contracts, coordinate limits, lossless 64-bit source IDs, timeout and cancellation.
+- Main-page asset wiring and named-target browser workflow, including KIC-alias fallback and Gaia catalog enrichment.
 
 npm run test:e2e runs Playwright Chromium checks covering page load, background-worker demo analysis, real Kepler-10 Q6 and Kepler-8 Q1 benchmark loading, manual CSV upload, a mocked MAST → FITS → quality-filtered import, Exoplanet Archive rendering, rapid dataset switching/cancellation, BJD(TDB) provenance display, and mobile layout overflow.
 
