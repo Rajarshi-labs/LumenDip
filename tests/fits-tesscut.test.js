@@ -238,7 +238,7 @@ test("TESSCut applies QUALITY filtering and drops invalid cadence times", () => 
 test("TESSCut rejects dense all-pixel masks without usable WCS coordinates", () => {
   assert.throws(
     () => parseTessCutLightCurve(toArrayBuffer(makeFits({ includeWcs: false }))),
-    /target RA\/Dec is required/
+    /RA---TAN \/ DEC--TAN WCS axes/
   );
 });
 
