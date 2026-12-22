@@ -116,3 +116,21 @@ test("worker construction failure falls back to local analysis", async () => {
   client.dispose();
   await assert.rejects(client.run([], {}), /disposed/);
 });
+
+test("a superseded local fallback is rejected before it starts", async () => {
+  let fallbackCalls = 0;
+  const client = new AnalysisWorkerClient({
+    workerFactory: () => { throw new Error("Workers unavailable"); },
+    fallback: (points) => {
+      fallbackCalls += 1;
+      return { count: points.length };
+    }
+  });
+  const first = client.run([1, 2, 3], {});
+  const firstRejected = assert.rejects(first, (error) => error.name === "AbortError");
+  const second = client.run([4, 5], {});
+  await firstRejected;
+  assert.deepEqual(await second, { count: 2 });
+  assert.equal(fallbackCalls, 1);
+  client.dispose();
+});
