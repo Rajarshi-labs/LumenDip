@@ -4,6 +4,7 @@
 // This browser implementation is an approximation, not Astropy-equivalent code.
 import { median, quantile, estimateRobustNoise, resampleMovingBlocks } from "./statistics.js";
 import { prepareLightCurve } from "./data-preparation.js";
+import { detrendLightCurve } from "./detrend.js";
 
 export { median } from "./statistics.js";
 function wrapPhase(value) {
@@ -381,7 +382,18 @@ function assessEclipsingBinarySignatures(points, best, noise, baseline) {
 }
 export function analyzeLightCurve(inputPoints, options = {}) {
   const prepared = prepareLightCurve(inputPoints, options);
-  const points = prepared.points;
+  const detrending = Number(options.detrendWindowDays) > 0
+    ? detrendLightCurve(prepared.points, {
+        windowDays: Number(options.detrendWindowDays),
+        periodDays: options.protectPeriodDays,
+        epoch: options.protectEpoch,
+        durationHours: options.protectDurationHours,
+        maskPadding: options.transitMaskPadding,
+        gapFactor: options.detrendGapFactor,
+        minWindowPoints: options.detrendMinWindowPoints
+      })
+    : { points: prepared.points, metadata: null };
+  const points = detrending.points;
   const times = points.map((point) => point.time);
   const fluxes = points.map((point) => point.flux);
   const spanDays = times[times.length - 1] - times[0];
@@ -435,12 +447,13 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   const cadenceDays = median(gaps.filter((gap) => gap > 0));
 
   return {
-    points: points.map(({ time, flux, normalized, error, quality }) => ({ time, flux, normalized, error: error ?? null, quality: quality ?? null })),
+    points: points.map(({ time, flux, normalized, error, quality, rawFlux, rawError, trend }) => ({ time, flux, normalized, error: error ?? null, quality: quality ?? null, rawFlux: rawFlux ?? null, rawError: rawError ?? null, trend: trend ?? null })),
     inputCount: prepared.inputCount,
     pointCount: points.length,
     rejectedInvalidCount: prepared.rejectedInvalidCount,
     rejectedQualityCount: prepared.rejectedQualityCount,
     duplicateCount: prepared.duplicateCount,
+    detrending: detrending.metadata,
     searchPointCount: searchPoints.length,
     searchWasSampled: searchStride > 1,
     periodTrialCount: search.trialCount,
