@@ -129,7 +129,7 @@ export function detrendLightCurve(inputPoints, options = {}) {
 
   const knownDurationDays = Number(options.durationHours) / 24;
   const effectiveWindowDays = Number.isFinite(knownDurationDays) && knownDurationDays > 0
-    ? Math.max(windowDays, knownDurationDays * 3)
+    ? Math.max(windowDays, knownDurationDays * 6)
     : windowDays;
   const segments = cadenceSegments(points, options.gapFactor);
   const trends = new Array(points.length);
