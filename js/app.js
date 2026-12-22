@@ -453,7 +453,7 @@ async function searchNASA() {
   ) {
     const hostCatalogIds = (referenceResult.value.aliases?.hostAliases || [])
       .map(String)
-      .filter((alias) => /^(?:KIC|TIC)\\s*\\d{5,14}$/i.test(alias))
+      .filter((alias) => /^(?:KIC|TIC)\s*\d{5,14}$/i.test(alias))
       .slice(0, 2);
     for (const alias of hostCatalogIds) {
       if (searchSignal.aborted) break;
