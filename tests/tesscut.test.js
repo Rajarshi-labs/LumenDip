@@ -180,6 +180,19 @@ test("TESSCut enforces sector, cutout area and input response limits", async () 
   await assert.rejects(downloadTessCutCutout(10, 20, 7, undefined, { size: 101 }), /between 2 and 100/);
 });
 
+
+test("TESSCut follows same-origin redirects but rejects redirects to untrusted origins", async () => {
+  globalThis.fetch = async () => ({
+    url: "https://example.com/tesscut/sector",
+    ok: true,
+    json: async () => ({ results: [] })
+  });
+  await assert.rejects(
+    searchTessCutSectors(120, -20),
+    /redirected the request outside the official mast.stsci.edu origin/
+  );
+});
+
 test("TESSCut requests time out and respect caller cancellation", async () => {
   globalThis.fetch = async () => new Promise(() => {});
   await assert.rejects(
