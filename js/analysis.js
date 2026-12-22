@@ -237,17 +237,17 @@ function seededRandom(seedValue) {
 function contiguousIndexSegments(points) {
   if (points.length < 2) return [[0, points.length]];
   const gaps = points.slice(1).map((point, index) => point.time - points[index].time).filter((gap) => gap > 0);
-  const cadence = median(gaps);
+  const cadence = quantile(gaps, 0.25);
   const splitAt = Number.isFinite(cadence) && cadence > 0 ? cadence * 2.5 : Infinity;
   const segments = [];
   let start = 0;
   for (let index = 1; index < points.length; index += 1) {
     if (points[index].time - points[index - 1].time > splitAt) {
-      if (index - start >= 2) segments.push([start, index]);
+      if (index > start) segments.push([start, index]);
       start = index;
     }
   }
-  if (points.length - start >= 2) segments.push([start, points.length]);
+  if (points.length > start) segments.push([start, points.length]);
   return segments.length ? segments : [[0, points.length]];
 }
 
@@ -284,6 +284,10 @@ function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}
     return point.normalized - fittedFlux;
   });
   const segments = contiguousIndexSegments(sample);
+  const sampleCadenceDays = quantile(
+    sample.slice(1).map((point, index) => point.time - sample[index].time).filter((gap) => gap > 0),
+    0.25
+  );
   const blockLengths = [6, 12, 24];
   const random = seededRandom(options.bootstrapSeed);
   const blockResults = [];
@@ -301,7 +305,8 @@ function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}
       if (nullBest && nullBest.events >= 2 && nullBest.score >= observed.score) exceedances += 1;
     }
     blockResults.push({
-      blockLengthObservations: blockLength,
+      blockLengthSamples: blockLength,
+      approximateSpanDays: Math.max(0, (blockLength - 1) * sampleCadenceDays),
       exceedances,
       surrogates: trials,
       exceedanceRate: (exceedances + 1) / (trials + 1),
@@ -316,10 +321,12 @@ function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}
     worstScaleExceedances: worst.exceedances,
     totalSurrogates: trials * blockLengths.length,
     sampleCount: sample.length,
+    sampleStride: stride,
+    sampleCadenceDays,
     resolution: worst.resolution,
     blockLengths,
     blockResults,
-    method: "Moving-block residual bootstrap (6, 12 and 24 cadence blocks; conservative maximum)",
+    method: "Moving-block residual bootstrap (6, 12 and 24 sampled-observation blocks; conservative maximum)",
     limitations: "Block resampling preserves local correlation only within the tested block lengths. The maximum p-like rate is a conservative diagnostic, not a calibrated false-alarm probability."
   };
 }
@@ -495,6 +502,8 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     bootstrapWorstScaleExceedances: nullDiagnostic?.worstScaleExceedances ?? null,
     bootstrapResolution: nullDiagnostic?.resolution ?? null,
     bootstrapSampleCount: nullDiagnostic?.sampleCount ?? null,
+    bootstrapSampleStride: nullDiagnostic?.sampleStride ?? 1,
+    bootstrapSampleCadenceDays: nullDiagnostic?.sampleCadenceDays ?? null,
     bootstrapMethod: nullDiagnostic?.method ?? null,
     bootstrapLimitations: nullDiagnostic?.limitations ?? null,
     bootstrapTotalSurrogates: nullDiagnostic?.totalSurrogates ?? 0,
