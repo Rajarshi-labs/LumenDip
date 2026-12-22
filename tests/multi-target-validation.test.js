@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { parseFitsLightCurve } from "../js/fits.js";
-import { analyzeLightCurve, median } from "../js/analysis.js";
+import { analyzeLightCurve } from "../js/analysis.js";
 
 const KEPLER8_FIXTURE = new URL("./fixtures/kepler-8-q1.fits", import.meta.url);
 const KEPLER8_SHA256 = "5bc32df02be34ddacb6d95d5e2d0689623bae753f0d989639deeb4c1e5db61ed";
@@ -35,7 +35,7 @@ function injectBox(points, { period, epoch, durationHours, primaryDepth, seconda
     let factor = 1;
     if (Math.abs(phase) <= durationDays / (2 * period)) factor -= primaryDepth;
     if (secondaryDepth > 0) {
-      const secondaryPhase = Math.abs((((cycle - 0.5) % 1) + 1) % 1 - 0.5);
+      const secondaryPhase = Math.abs((((cycle % 1) + 1) % 1) - 0.5);
       if (secondaryPhase <= durationDays / (2 * period)) factor -= secondaryDepth;
     }
     return { ...point, flux: point.flux * factor };
