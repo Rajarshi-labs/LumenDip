@@ -163,11 +163,47 @@ export function parseFitsLightCurve(buffer, options = {}) {
   if (!chosen) throw new Error("No supported TIME plus PDCSAP_FLUX/SAP_FLUX binary table was found in this FITS file.");
 
   const meta = chosen.header;
-  const reference = Number(primaryHeader.BJDREFI || meta.BJDREFI || 0) + Number(primaryHeader.BJDREFF || meta.BJDREFF || 0);
-  const timeUnit = String(meta.TIMEUNIT || primaryHeader.TIMEUNIT || "d").toLowerCase();
-  const timeScale = /^(s|sec|second|seconds)$/.test(timeUnit) ? 1 / 86400 :
-    /^(m|min|minute|minutes)$/.test(timeUnit) ? 1 / 1440 :
-    /^(h|hr|hour|hours)$/.test(timeUnit) ? 1 / 24 : 1;
+  const readReference = (...keys) => {
+    for (const key of keys) {
+      if (Object.prototype.hasOwnProperty.call(primaryHeader, key)) return Number(primaryHeader[key]);
+      if (Object.prototype.hasOwnProperty.call(meta, key)) return Number(meta[key]);
+    }
+    return null;
+  };
+  const bjdInteger = readReference("BJDREFI");
+  const bjdFraction = readReference("BJDREFF");
+  const jdInteger = readReference("JDREFI");
+  const jdFraction = readReference("JDREFF");
+  const mjdInteger = readReference("MJDREFI");
+  const mjdFraction = readReference("MJDREFF");
+  let reference = 0;
+  if (bjdInteger !== null || bjdFraction !== null) {
+    reference = (bjdInteger ?? 0) + (bjdFraction ?? 0);
+  } else if (readReference("BJDREF") !== null) {
+    reference = readReference("BJDREF");
+  } else if (jdInteger !== null || jdFraction !== null) {
+    reference = (jdInteger ?? 0) + (jdFraction ?? 0);
+  } else if (readReference("JDREF") !== null) {
+    reference = readReference("JDREF");
+  } else if (mjdInteger !== null || mjdFraction !== null) {
+    reference = 2400000.5 + (mjdInteger ?? 0) + (mjdFraction ?? 0);
+  } else if (readReference("MJDREF") !== null) {
+    reference = 2400000.5 + readReference("MJDREF");
+  }
+  if (!Number.isFinite(reference)) throw new Error("Invalid FITS time reference value.");
+
+  const timeUnit = String(meta["TUNIT" + chosen.time.index] ||
+    meta.TIMEUNIT || primaryHeader.TIMEUNIT || "d").trim().toLowerCase();
+  const unitScales = {
+    d: 1, day: 1, days: 1,
+    s: 1 / 86400, sec: 1 / 86400, second: 1 / 86400, seconds: 1 / 86400,
+    m: 1 / 1440, min: 1 / 1440, minute: 1 / 1440, minutes: 1 / 1440,
+    h: 1 / 24, hr: 1 / 24, hour: 1 / 24, hours: 1 / 24
+  };
+  const timeScale = unitScales[timeUnit];
+  if (!Number.isFinite(timeScale)) {
+    throw new Error("Unsupported FITS time unit in the TIME column: " + timeUnit);
+  }
   const timeZero = Number(meta.TIMEZERO ?? primaryHeader.TIMEZERO ?? 0);
   if (!Number.isFinite(timeZero)) throw new Error("Invalid FITS TIMEZERO value.");
   const columns = [chosen.time, chosen.flux, chosen.error, chosen.quality].filter(Boolean);
