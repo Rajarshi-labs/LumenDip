@@ -35,9 +35,15 @@ function countObservedEvents(points, period, epoch, durationDays, noise, baselin
   }
   return events;
 }
-function makeWeights(points, noise, baseline) {
+function makeWeights(points, noise) {
   return points.map((point) => {
-    const measuredSigma = point.error && point.error > 0 ? point.error / Math.abs(baseline) : 0;
+    // Flux uncertainties must be in the same normalized units as point.normalized.
+    // analyzeLightCurve computes normalizedError = error / referenceFlux before
+    // the search; using the raw detector-unit error here silently destroys the
+    // statistical weighting for FITS products such as Kepler PDCSAP_FLUX.
+    const measuredSigma = Number.isFinite(point.normalizedError) && point.normalizedError > 0
+      ? point.normalizedError
+      : 0;
     // Do not let unrealistically small quoted errors overpower the scatter
     // actually visible in the out-of-transit data.
     const sigma = Math.max(measuredSigma, noise, 1e-12);
@@ -117,7 +123,7 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
   const minDurationHours = Math.max(0.5, cadenceDays * 24 * 1.25);
   const durationsHours = [0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 18, 24].filter((hours) => hours >= minDurationHours * 0.8);
   const searchDurations = durationsHours.length ? durationsHours : [minDurationHours];
-  const weights = makeWeights(points, noise, baseline);
+  const weights = makeWeights(points, noise);
   const bins = Math.max(128, Math.min(1024, Number(options.bins) || 512));
   const origin = points[0].time;
   const lowFrequency = 1 / maxPeriod;
@@ -230,7 +236,12 @@ export function analyzeLightCurve(inputPoints, options = {}) {
 
   const referenceFlux = quantile(fluxes, 0.75);
   if (!Number.isFinite(referenceFlux) || referenceFlux === 0) throw new Error("The flux reference level is zero or invalid.");
-  for (const point of points) point.normalized = point.flux / referenceFlux;
+  for (const point of points) {
+    point.normalized = point.flux / referenceFlux;
+    point.normalizedError = Number.isFinite(point.error) && point.error > 0
+      ? point.error / Math.abs(referenceFlux)
+      : null;
+  }
 
   const central = median(points.map((point) => point.normalized));
   const highSide = points.filter((point) => point.normalized >= central).map((point) => point.normalized);
