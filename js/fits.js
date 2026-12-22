@@ -332,3 +332,330 @@ export function parseFitsLightCurve(buffer, options = {}) {
     }
   };
 }
+
+
+// Parse a TESSCut target-pixel FITS file into a simple aperture-summed light curve.
+// TESSCut stores one FLUX vector per cadence plus a 2-D APERTURE image.
+function readFitsImagePixel(view, offset, bitpix) {
+  switch (bitpix) {
+    case 8: return view.getUint8(offset);
+    case 16: return view.getInt16(offset, false);
+    case 32: return view.getInt32(offset, false);
+    case -32: return view.getFloat32(offset, false);
+    case -64: return view.getFloat64(offset, false);
+    default: throw new Error("Unsupported TESSCut APERTURE image BITPIX value: " + bitpix);
+  }
+}
+
+function readVectorElement(view, offset, column, index) {
+  if (!["B", "I", "J", "K", "E", "D"].includes(column.code)) {
+    throw new Error("FITS pixel column " + column.name + " must contain numeric values.");
+  }
+  const widths = { B: 1, I: 2, J: 4, K: 8, E: 4, D: 8 };
+  const raw = readScalar(view, offset + index * widths[column.code], column.code);
+  if (column.nullValue !== null && raw === column.nullValue) return null;
+  return raw * column.scale + column.zero;
+}
+
+export function parseTessCutLightCurve(buffer, options = {}) {
+  if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < BLOCK_SIZE) {
+    throw new Error("The selected file is not a valid TESSCut FITS pixel file.");
+  }
+  if (buffer.byteLength > MAX_IMPORT_BYTES) {
+    throw new Error("TESSCut FITS input exceeds the 100 MB import limit.");
+  }
+  const maxRows = resolveLightCurvePointLimit(options.maxRows);
+  const view = new DataView(buffer);
+  const primary = readHeader(view, 0);
+  const primaryHeader = primary.header;
+  const primaryAxes = Object.keys(primaryHeader)
+    .filter((key) => /^NAXIS\d+$/.test(key))
+    .map((key) => Number(primaryHeader[key]));
+  const primaryPixels = Number(primaryHeader.NAXIS || 0) === 0
+    ? 0
+    : primaryAxes.reduce((size, value) => size * value, 1);
+  const primaryBytes = (
+    Math.abs(Number(primaryHeader.BITPIX || 8)) / 8 * primaryPixels +
+    Number(primaryHeader.PCOUNT ?? 0)
+  ) * Number(primaryHeader.GCOUNT ?? 1);
+  let cursor = paddedDataEnd(primary.dataOffset, primaryBytes, view.byteLength);
+  let pixelTable = null;
+  let aperture = null;
+  let apertureHeader = null;
+
+  while (cursor + CARD_SIZE <= view.byteLength) {
+    const parsed = readHeader(view, cursor);
+    const header = parsed.header;
+    const extension = String(header.XTENSION || "").trim().toUpperCase();
+    const naxis = Number(header.NAXIS || 0);
+    const pcount = Number(header.PCOUNT ?? 0);
+    const gcount = Number(header.GCOUNT ?? 1);
+    const dimensions = Object.keys(header)
+      .filter((key) => /^NAXIS\d+$/.test(key))
+      .map((key) => Number(header[key]));
+    let dataBytes = 0;
+    if (extension === "BINTABLE") {
+      const rowBytes = Number(header.NAXIS1 || 0);
+      const rows = Number(header.NAXIS2 || 0);
+      dataBytes = (rowBytes * rows + pcount) * gcount;
+      if (![rowBytes, rows, pcount, gcount].every((value) =>
+        Number.isSafeInteger(value) && value >= 0)) {
+        throw new Error("Invalid TESSCut FITS table dimensions.");
+      }
+      const fields = Number(header.TFIELDS || 0);
+      if (fields > 0 && rows > 0) {
+        const layout = finiteColumn(header, fields);
+        if (layout.rowBytes !== rowBytes) {
+          throw new Error("TESSCut FITS table row width does not match its column definitions.");
+        }
+        const columns = layout.columns;
+        const time = columnByName(columns, ["TIME"]);
+        const flux = columnByName(columns, ["FLUX"]);
+        if (time && flux && String(header.EXTNAME || "").trim().toUpperCase() === "PIXELS") {
+          const error = columnByName(columns, ["FLUX_ERR"]);
+          const quality = columnByName(columns, ["QUALITY", "SAP_QUALITY"]);
+          if (!time.scalarSupported || !["B", "I", "J", "K", "E", "D"].includes(time.code) ||
+              !["B", "I", "J", "K", "E", "D"].includes(flux.code)) {
+            throw new Error("TESSCut TIME must be scalar and FLUX must be a numeric pixel vector.");
+          }
+          if (error && (!["B", "I", "J", "K", "E", "D"].includes(error.code) ||
+              error.repeat !== flux.repeat)) {
+            throw new Error("TESSCut FLUX_ERR must match the FLUX pixel-vector length.");
+          }
+          if (quality && !quality.scalarSupported) {
+            throw new Error("TESSCut QUALITY must use a supported scalar FITS type.");
+          }
+          if (rows > maxRows) {
+            throw new Error("TESSCut FITS table exceeds the configured row limit of " +
+              maxRows.toLocaleString() + ".");
+          }
+          pixelTable = {
+            header, columns, time, flux, error, quality,
+            rowBytes, rowCount: rows, offset: parsed.dataOffset
+          };
+        }
+      }
+    } else {
+      const bitpix = Number(header.BITPIX || 0);
+      const pixels = naxis === 0 ? 0 : dimensions.reduce((size, value) => size * value, 1);
+      dataBytes = (Math.abs(bitpix) / 8 * pixels + pcount) * gcount;
+      if (String(header.EXTNAME || "").trim().toUpperCase() === "APERTURE") {
+        if (naxis !== 2 || ![8, 16, 32, -32, -64].includes(bitpix)) {
+          throw new Error("TESSCut APERTURE must be a supported two-dimensional FITS image.");
+        }
+        const width = Number(header.NAXIS1);
+        const height = Number(header.NAXIS2);
+        const pixelCount = width * height;
+        if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
+            width < 1 || height < 1 || pixelCount > 10_000) {
+          throw new Error("TESSCut APERTURE dimensions are invalid or exceed 10,000 pixels.");
+        }
+        const bytesPerPixel = Math.abs(bitpix) / 8;
+        const scale = Number(header.BSCALE ?? 1);
+        const zero = Number(header.BZERO ?? 0);
+        const blank = header.BLANK === undefined ? null : Number(header.BLANK);
+        if (!Number.isFinite(scale) || !Number.isFinite(zero)) {
+          throw new Error("TESSCut APERTURE scaling metadata is invalid.");
+        }
+        const mask = new Uint8Array(pixelCount);
+        let selected = 0;
+        for (let index = 0; index < pixelCount; index += 1) {
+          const offset = parsed.dataOffset + index * bytesPerPixel;
+          const raw = readFitsImagePixel(view, offset, bitpix);
+          const value = blank !== null && raw === blank ? null : raw * scale + zero;
+          if (value === 1) {
+            mask[index] = 1;
+            selected += 1;
+          }
+        }
+        if (!selected) {
+          throw new Error("TESSCut APERTURE contains no pixels marked for photometry.");
+        }
+        aperture = mask;
+        apertureHeader = header;
+      }
+    }
+    const next = paddedDataEnd(parsed.dataOffset, dataBytes, view.byteLength);
+    if (next <= parsed.dataOffset) {
+      throw new Error("Invalid TESSCut FITS extension length.");
+    }
+    cursor = next;
+  }
+
+  if (!pixelTable) {
+    throw new Error("No supported PIXELS table with TIME and vector FLUX columns was found in this TESSCut FITS file.");
+  }
+  if (!aperture || !apertureHeader) {
+    throw new Error("TESSCut FITS file has no usable APERTURE image extension.");
+  }
+  const pixelCount = Number(apertureHeader.NAXIS1) * Number(apertureHeader.NAXIS2);
+  if (pixelTable.flux.repeat !== pixelCount) {
+    throw new Error("TESSCut FLUX vector length does not match the APERTURE image dimensions.");
+  }
+
+  const meta = pixelTable.header;
+  const readReference = (...keys) => {
+    for (const key of keys) {
+      if (Object.prototype.hasOwnProperty.call(primaryHeader, key)) return Number(primaryHeader[key]);
+      if (Object.prototype.hasOwnProperty.call(meta, key)) return Number(meta[key]);
+    }
+    return null;
+  };
+  const bjdInteger = readReference("BJDREFI");
+  const bjdFraction = readReference("BJDREFF");
+  const jdInteger = readReference("JDREFI");
+  const jdFraction = readReference("JDREFF");
+  const mjdInteger = readReference("MJDREFI");
+  const mjdFraction = readReference("MJDREFF");
+  let reference = 0;
+  let referenceKind = "RELATIVE";
+  if (bjdInteger !== null || bjdFraction !== null) {
+    reference = (bjdInteger ?? 0) + (bjdFraction ?? 0);
+    referenceKind = "BJD";
+  } else if (readReference("BJDREF") !== null) {
+    reference = readReference("BJDREF");
+    referenceKind = "BJD";
+  } else if (jdInteger !== null || jdFraction !== null) {
+    reference = (jdInteger ?? 0) + (jdFraction ?? 0);
+    referenceKind = "JD";
+  } else if (readReference("JDREF") !== null) {
+    reference = readReference("JDREF");
+    referenceKind = "JD";
+  } else if (mjdInteger !== null || mjdFraction !== null) {
+    reference = 2_400_000.5 + (mjdInteger ?? 0) + (mjdFraction ?? 0);
+    referenceKind = "MJD";
+  } else if (readReference("MJDREF") !== null) {
+    reference = 2_400_000.5 + readReference("MJDREF");
+    referenceKind = "MJD";
+  }
+  if (!Number.isFinite(reference)) throw new Error("TESSCut FITS time reference is invalid.");
+
+  const timeUnit = String(meta["TUNIT" + pixelTable.time.index] ||
+    meta.TIMEUNIT || primaryHeader.TIMEUNIT || "d").trim().toLowerCase();
+  const unitScales = {
+    d: 1, day: 1, days: 1,
+    s: 1 / 86400, sec: 1 / 86400, second: 1 / 86400, seconds: 1 / 86400,
+    m: 1 / 1440, min: 1 / 1440, minute: 1 / 1440, minutes: 1 / 1440,
+    h: 1 / 24, hr: 1 / 24, hour: 1 / 24, hours: 1 / 24
+  };
+  let timeScale = unitScales[timeUnit];
+  if (!Number.isFinite(timeScale)) {
+    const descriptiveBjd = timeUnit.match(/^(?:bjd|jd)\s*-\s*(\d+(?:\.\d+)?)(?:\s*,.*)?$/);
+    if (descriptiveBjd) {
+      const labelReference = Number(descriptiveBjd[1]);
+      if (reference === 0) reference = labelReference;
+      else if (Math.abs(reference - labelReference) > 1e-6) {
+        throw new Error("TESSCut TIME column label and FITS time reference disagree.");
+      }
+      referenceKind = timeUnit.startsWith("bjd") ? "BJD" : "JD";
+      timeScale = 1;
+    }
+  }
+  if (!Number.isFinite(timeScale)) {
+    throw new Error("Unsupported TESSCut TIME unit: " + timeUnit);
+  }
+  const timeZero = Number(meta.TIMEZERO ?? primaryHeader.TIMEZERO ?? 0);
+  if (!Number.isFinite(timeZero)) throw new Error("TESSCut TIMEZERO is invalid.");
+
+  const apertureIndices = [];
+  for (let index = 0; index < aperture.length; index += 1) {
+    if (aperture[index]) apertureIndices.push(index);
+  }
+  const points = [];
+  let rejectedInvalidCount = 0;
+  let rejectedQualityCount = 0;
+  const excludeFlagged = options.excludeFlagged !== false;
+
+  for (let row = 0; row < pixelTable.rowCount; row += 1) {
+    const base = pixelTable.offset + row * pixelTable.rowBytes;
+    const rawTime = readColumnValue(view, base + pixelTable.time.offset, pixelTable.time);
+    const quality = pixelTable.quality
+      ? readColumnValue(view, base + pixelTable.quality.offset, pixelTable.quality)
+      : null;
+    if (!Number.isFinite(rawTime)) {
+      rejectedInvalidCount += 1;
+      continue;
+    }
+    if (excludeFlagged && quality !== null && quality !== 0) {
+      rejectedQualityCount += 1;
+      continue;
+    }
+
+    let flux = 0;
+    let variance = 0;
+    let validFluxPixels = 0;
+    let validErrorPixels = 0;
+    for (const pixelIndex of apertureIndices) {
+      const value = readVectorElement(
+        view, base + pixelTable.flux.offset, pixelTable.flux, pixelIndex
+      );
+      if (!Number.isFinite(value)) continue;
+      flux += value;
+      validFluxPixels += 1;
+      if (pixelTable.error) {
+        const sigma = readVectorElement(
+          view, base + pixelTable.error.offset, pixelTable.error, pixelIndex
+        );
+        if (Number.isFinite(sigma) && sigma > 0) {
+          variance += sigma * sigma;
+          validErrorPixels += 1;
+        }
+      }
+    }
+    if (!validFluxPixels || !Number.isFinite(flux)) {
+      rejectedInvalidCount += 1;
+      continue;
+    }
+    const time = (rawTime + timeZero) * timeScale + reference;
+    if (!Number.isFinite(time)) {
+      rejectedInvalidCount += 1;
+      continue;
+    }
+    const error = pixelTable.error && validErrorPixels === validFluxPixels &&
+      validErrorPixels > 0 ? Math.sqrt(variance) : null;
+    points.push({ time, flux, error, quality, source: "MAST TESSCut aperture photometry" });
+  }
+
+  if (points.length < 10) {
+    throw new Error("TESSCut FITS file contained fewer than 10 usable cadences after quality filtering.");
+  }
+  points.sort((a, b) => a.time - b.time);
+  const timeSystem = String(primaryHeader.TIMESYS || meta.TIMESYS || "UNKNOWN").trim().toUpperCase();
+  const sector = Number(primaryHeader.SECTOR ?? meta.SECTOR);
+  const width = Number(apertureHeader.NAXIS1);
+  const height = Number(apertureHeader.NAXIS2);
+  return {
+    points,
+    metadata: {
+      mission: "TESS",
+      object: primaryHeader.OBJECT || meta.OBJECT || primaryHeader.TICID ||
+        meta.TICID || (Number.isFinite(Number(primaryHeader.RA_OBJ)) &&
+        Number.isFinite(Number(primaryHeader.DEC_OBJ))
+          ? "RA " + Number(primaryHeader.RA_OBJ).toFixed(5) +
+            "°, Dec " + Number(primaryHeader.DEC_OBJ).toFixed(5) + "°"
+          : "Unknown target"),
+      fluxColumn: "FLUX (APERTURE SUM)",
+      qualityColumnPresent: Boolean(pixelTable.quality),
+      qualityMode: excludeFlagged ? "QUALITY = 0 only" : "All quality values retained",
+      rejectedQualityCount,
+      rejectedInvalidCount,
+      duplicateCount: 0,
+      timeScale: timeSystem,
+      timeSystem,
+      timeSystemConversionRequired: timeSystem !== "TDB" && timeSystem !== "UNKNOWN",
+      timeReferenceKind: referenceKind,
+      timeUnit: referenceKind === "BJD" ? "BJD days" :
+        referenceKind === "JD" || referenceKind === "MJD" ? "JD days" : "Relative days",
+      timeSystemWarning: timeSystem === "TDB" || timeSystem === "UNKNOWN" ? null :
+        "The FITS time values declare " + timeSystem + "; values were not converted to TDB.",
+      observationStart: points[0].time,
+      observationEnd: points[points.length - 1].time,
+      productName: options.fileName || "MAST TESSCut FITS product",
+      sector: Number.isFinite(sector) ? sector : null,
+      cutoutWidth: width,
+      cutoutHeight: height,
+      aperturePixelCount: apertureIndices.length,
+      cutoutPixelCount: pixelCount
+    }
+  };
+}
