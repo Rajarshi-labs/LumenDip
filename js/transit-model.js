@@ -127,6 +127,10 @@ function projectedSeparation(time, parameters) {
   const phase = 2 * Math.PI * (((time - epoch) / period + 0.5) % 1 - 0.5);
   const sinPhase = Math.sin(phase);
   const cosPhase = Math.cos(phase);
+  // Only the front-side conjunction produces a primary transit. At the
+  // opposite conjunction the planet is behind the star, so no stellar flux
+  // is occulted in this primary-transit model.
+  if (cosPhase <= 0) return null;
   // For circular motion, z² = (a/R*)² [sin²(phase) + cos²(i) cos²(phase)].
   // cos(i)=b/(a/R*) for the impact parameter at mid-transit.
   return scaledSemiMajorAxis * Math.sqrt(
@@ -136,6 +140,7 @@ function projectedSeparation(time, parameters) {
 
 function transitFluxAtValidatedTime(observationTime, parameters) {
   const separation = projectedSeparation(observationTime, parameters);
+  if (separation === null) return 1;
   return 1 - occultedFluxFraction(
     separation,
     parameters.radiusRatio,
