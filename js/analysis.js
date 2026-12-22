@@ -5,6 +5,7 @@
 import { median, quantile, estimateRobustNoise, resampleMovingBlocks } from "./statistics.js";
 import { prepareLightCurve } from "./data-preparation.js";
 import { detrendLightCurve } from "./detrend.js";
+import { fitTransitModel as runPhysicalTransitFit } from "./transit-fit.js";
 
 export { median } from "./statistics.js";
 function wrapPhase(value) {
@@ -453,7 +454,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   for (let index = 1; index < times.length; index += 1) gaps.push(times[index] - times[index - 1]);
   const cadenceDays = median(gaps.filter((gap) => gap > 0));
 
-  return {
+  const result = {
     points: points.map(({ time, flux, normalized, error, quality, rawFlux, rawError, trend }) => ({ time, flux, normalized, error: error ?? null, quality: quality ?? null, rawFlux: rawFlux ?? null, rawError: rawError ?? null, trend: trend ?? null })),
     inputCount: prepared.inputCount,
     pointCount: points.length,
@@ -525,6 +526,24 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     frequencyStep: search.frequencyStep || null,
     recommendedFrequencyStep: search.recommendedFrequencyStep || null
   };
+  if (options.fitTransitModel === true && hasRepeatedTransit) {
+    try {
+      result.physicalFit = runPhysicalTransitFit(points, result, {
+        ...options,
+        exposureDurationDays: Number(options.exposureDurationDays) > 0
+          ? Number(options.exposureDurationDays)
+          : cadenceDays
+      });
+      result.physicalFitError = null;
+    } catch (error) {
+      result.physicalFit = null;
+      result.physicalFitError = error?.message || "Physical transit fit failed.";
+    }
+  } else {
+    result.physicalFit = null;
+    result.physicalFitError = null;
+  }
+  return result;
 }
 export function foldLightCurve(points, period, epoch) {
   if (!(period > 0)) return [];
