@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Browser-based exoplanet transit light-curve analysis and visualization.",
   "scripts": {
-    "test": "node --check js/parser.js && node --check js/statistics.js && node --check js/data-preparation.js && node --check js/fits.js && node --check js/mast.js && node --check js/analysis.js && node --check js/analysis-worker.js && node --check js/chart.js && node --check js/app.js && node --check scripts/serve.js && node --check playwright.config.js && node --check e2e/lumendip.spec.js && node --check tests/mast.test.js && node --check tests/backend-core.test.js && node --check tests/multi-target-validation.test.js && node --check tests/real-kepler-benchmark.test.js && node --test tests/*.test.js",
+    "test": "node --check js/parser.js && node --check js/statistics.js && node --check js/data-preparation.js && node --check js/fits.js && node --check js/mast.js && node --check js/analysis.js && node --check js/analysis-client.js && node --check js/analysis-worker.js && node --check js/chart.js && node --check js/app.js && node --check scripts/serve.js && node --check playwright.config.js && node --check e2e/lumendip.spec.js && node --check tests/mast.test.js && node --check tests/backend-core.test.js && node --check tests/analysis-client.test.js && node --check tests/multi-target-validation.test.js && node --check tests/real-kepler-benchmark.test.js && node --test tests/*.test.js",
     "test:e2e": "playwright test",
     "start": "node scripts/serve.js"
   },
