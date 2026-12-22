@@ -9,7 +9,7 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 ### Light-curve analysis
 
 - Imports CSV, TSV, whitespace-delimited TXT/DAT files with time, flux, optional flux-error and optional quality columns.
-- Imports uncompressed FITS binary-table products with scalar TIME, PDCSAP_FLUX (preferred) or SAP_FLUX columns, optional flux errors and QUALITY / SAP_QUALITY.
+- Imports uncompressed FITS binary-table products with scalar TIME, PDCSAP_FLUX (preferred) or SAP_FLUX columns, optional flux errors and QUALITY / SAP_QUALITY. It honors column scaling, null sentinels, TIMEZERO, BJD/JD/MJD reference offsets, column-specific time units and auxiliary FITS fields. It records the declared time system and warns when values are not declared TDB; it does not silently convert time scales.
 - Sorts time samples and combines duplicate timestamps using inverse-variance weighting where errors are available.
 - Excludes non-zero NASA QUALITY values by default; the UI can retain flagged observations for comparison.
 - Normalizes flux and estimates photometric noise with a full-sample Gaussian-scaled MAD, using quoted flux uncertainties as a floor.
