@@ -119,6 +119,8 @@ test("detrending scales reported flux uncertainty by the same local trend", () =
     return { time, flux: trend, error: 0.001 * trend };
   });
   const flattened = detrendLightCurve(points, { windowDays: 1 });
-  assert.ok(flattened.points.every((point) => Math.abs(point.error - 0.001 * flattened.metadata.referenceTrend) < 1e-10));
+  assert.ok(flattened.points.every((point) =>
+    Math.abs(point.error - point.rawError * flattened.metadata.referenceTrend / point.trend) < 1e-12
+  ), "flux uncertainty must be scaled by the same local multiplicative detrending factor");
   assert.ok(flattened.points.every((point) => Number.isFinite(point.rawFlux) && Number.isFinite(point.rawError)));
 });
