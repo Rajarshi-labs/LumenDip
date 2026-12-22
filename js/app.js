@@ -7,7 +7,7 @@ import { searchMastLightCurves, getMastLightCurveProducts, downloadMastProduct, 
 const $ = (id) => document.getElementById(id);
 const state = {
   points: [], analysis: null, mode: "normalized", fileName: "No dataset loaded",
-  metadata: null, analysisId: 0, worker: null, mastAbort: null
+  metadata: null, analysisId: 0, worker: null, workerRequests: new Map(), mastAbort: null
 };
 const number = (value, digits = 2) => Number.isFinite(value) ? value.toFixed(digits) : "—";
 function setStatus(message, kind = "info") {
@@ -70,7 +70,7 @@ function render() {
     notes.push("Coarse permutation diagnostic: " + percent + "% (" + a.falseAlarmExceedances + "/" + a.falseAlarmTrials + " shuffled curves at or above the observed peak; resolution " + (a.falseAlarmResolution * 100).toFixed(1) + "%). This test breaks time-correlated noise and is not a calibrated false-alarm probability.");
   }
   if (a) notes.push(a.hasRepeatedTransit
-    ? "Repeated box-shaped dips were found. The reported statistic is a BLS depth SNR, not a calibrated false-alarm probability."
+    ? "Repeated box-shaped dips were found. The BLS depth SNR is a ranking statistic; the permutation result above is only a coarse diagnostic, not a calibrated false-alarm probability."
     : a.eventCount === 1
       ? "One possible dip is visible. A single event cannot establish an orbital period."
       : "No robust repeated transit was identified.");
