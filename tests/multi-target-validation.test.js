@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { parseFitsLightCurve } from "../js/fits.js";
 import { analyzeLightCurve } from "../js/analysis.js";
+import { prepareLightCurve } from "../js/data-preparation.js";
 
 const KEPLER8_FIXTURE = new URL("./fixtures/kepler-8-q1.fits", import.meta.url);
 const KEPLER8_SHA256 = "5bc32df02be34ddacb6d95d5e2d0689623bae753f0d989639deeb4c1e5db61ed";
@@ -257,4 +258,101 @@ test("block bootstrap preserves deterministic multi-scale null diagnostics", () 
     "each tested block length must record its actual surrogate count");
   assert.equal(first.bootstrapExceedanceRate, second.bootstrapExceedanceRate);
   assert.deepEqual(first.bootstrapBlockResults, second.bootstrapBlockResults);
+});
+
+
+test("real Kepler noise injection matrix measures recovery across period, depth and duration", (t) => {
+  const kepler10Bytes = readFileSync(new URL("./fixtures/kepler-10-q6.fits", import.meta.url));
+  const kepler10Hash = "24221fb7c7c43353de09eb3d0aabe1f58c80d8f8e64da5f7733b8e7a4bf94f3f";
+  assert.equal(createHash("sha256").update(kepler10Bytes).digest("hex"), kepler10Hash);
+  const kepler10 = parseFitsLightCurve(toArrayBuffer(kepler10Bytes), { excludeFlagged: false });
+  const kepler8 = loadKepler8();
+
+  const targets = [
+    {
+      name: "Kepler-10 Q6",
+      points: prepareLightCurve(kepler10.points, { excludeFlagged: true }).points
+    },
+    {
+      name: "Kepler-8 Q1",
+      points: prepareLightCurve(kepler8.points, { excludeFlagged: true }).points
+    }
+  ];
+  const periodCases = [
+    { period: 2.1, minPeriodDays: 1.85, maxPeriodDays: 2.35 },
+    { period: 4.5, minPeriodDays: 4.2, maxPeriodDays: 4.8 }
+  ];
+  const depthsPpm = [1000, 2500];
+  const durationsHours = [1.5, 3];
+  const outcomes = [];
+
+  for (const target of targets) {
+    for (const periodCase of periodCases) {
+      for (const depthPpm of depthsPpm) {
+        for (const durationHours of durationsHours) {
+          const cadence = target.points[1].time - target.points[0].time;
+          const epoch = target.points[0].time + cadence * 10;
+          const injected = injectBox(target.points, {
+            period: periodCase.period,
+            epoch,
+            durationHours,
+            primaryDepth: depthPpm / 1e6
+          });
+          const result = analyzeLightCurve(injected, {
+            minPeriodDays: periodCase.minPeriodDays,
+            maxPeriodDays: periodCase.maxPeriodDays,
+            maxPeriodTrials: 1800,
+            bins: 256,
+            oversample: 5,
+            excludeFlagged: true,
+            bootstrapTrialsPerBlock: 0
+          });
+          const periodErrorMinutes = result.periodDays
+            ? Math.abs(result.periodDays - periodCase.period) * 24 * 60
+            : Infinity;
+          outcomes.push({
+            target: target.name,
+            injectedPeriodDays: periodCase.period,
+            injectedDepthPpm: depthPpm,
+            injectedDurationHours: durationHours,
+            recoveredPeriodDays: result.periodDays,
+            periodErrorMinutes,
+            events: result.eventCount,
+            recovered: Number.isFinite(periodErrorMinutes) && periodErrorMinutes <= 5 && result.eventCount >= 2
+          });
+        }
+      }
+    }
+  }
+
+  const successes = outcomes.filter((item) => item.recovered).length;
+  const total = outcomes.length;
+  const proportion = successes / total;
+  const z = 1.96;
+  const zSquared = z * z;
+  const denominator = 1 + zSquared / total;
+  const center = (proportion + zSquared / (2 * total)) / denominator;
+  const margin = z * Math.sqrt(proportion * (1 - proportion) / total + zSquared / (4 * total * total)) / denominator;
+  const interval = [Math.max(0, center - margin), Math.min(1, center + margin)];
+  const byTarget = Object.fromEntries(targets.map((target) => [
+    target.name,
+    outcomes.filter((item) => item.target === target.name && item.recovered).length
+  ]));
+
+  t.diagnostic("Real-noise injection matrix: " + JSON.stringify({
+    successes,
+    total,
+    recoveryFraction: Number(proportion.toFixed(3)),
+    wilson95: interval.map((value) => Number(value.toFixed(3))),
+    recoveredByTarget: byTarget,
+    outcomes
+  }));
+
+  assert.equal(total, 16);
+  assert.ok(successes >= 14,
+    "at least 14/16 real-noise injections should recover within five minutes: " + JSON.stringify(outcomes));
+  for (const target of targets) {
+    assert.ok(byTarget[target.name] >= 6,
+      target.name + " should recover at least 6/8 injections: " + JSON.stringify(outcomes.filter((item) => item.target === target.name)));
+  }
 });
