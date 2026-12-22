@@ -64,20 +64,34 @@ function render() {
   if (state.metadata?.benchmark && a?.periodDays) {
     const reference = state.metadata.referencePeriodDays;
     const deltaSeconds = Math.abs(a.periodDays - reference) * 86400;
-    notes.push("Known-target benchmark: Kepler-10 b reference " + reference.toFixed(8) +
+    notes.push("Known-target benchmark: " + (state.metadata.benchmarkTarget || "confirmed planet") + " reference " + reference.toFixed(8) +
       " d; LumenDip estimate " + a.periodDays.toFixed(7) + " d (absolute difference " +
       deltaSeconds.toFixed(1) + " s).");
     notes.push("This test uses a preselected " + state.metadata.searchRangeDays[0] + "–" +
       state.metadata.searchRangeDays[1] + " d period range informed by the published period. " +
-      "It is a regression check on one Kepler quarter, not a blind discovery or planet confirmation.");
+      "It is a target-specific regression check, not a blind discovery or planet confirmation.");
   }
   if (state.metadata?.fluxColumn) notes.push("Flux column: " + state.metadata.fluxColumn + ".");
   if (a?.rejectedQualityCount) notes.push(a.rejectedQualityCount.toLocaleString() + " flagged points excluded.");
+  if (a?.eclipsingBinaryFlags?.length) {
+    if (a.eclipsingBinaryFlags.includes("ODD_EVEN_DEPTH_MISMATCH")) {
+      notes.push("Possible eclipsing-binary warning: odd/even transit depths differ by " +
+        number(a.oddEvenDepthSigma, 1) + "σ.");
+    }
+    if (a.eclipsingBinaryFlags.includes("SECONDARY_ECLIPSE")) {
+      notes.push("Possible eclipsing-binary warning: a secondary eclipse-like dip is present at half phase (" +
+        number(a.secondaryDepth / Math.max(a.depthFraction, 1e-12), 2) + " of the primary depth).");
+    }
+  }
   if (a?.searchWasSampled) notes.push("Period search used a uniform " + a.searchPointCount.toLocaleString() + "-point sample.");
   if (a?.periodGridLimited) notes.push("Period grid was capped at " + a.periodTrialCount.toLocaleString() + " trials; refine the period range for more precision.");
   if (a?.falseAlarmProbability !== null && a?.falseAlarmProbability !== undefined) {
     const percent = (a.falseAlarmProbability * 100).toFixed(1);
-    notes.push("Coarse permutation diagnostic: " + percent + "% (" + a.falseAlarmExceedances + "/" + a.falseAlarmTrials + " shuffled curves at or above the observed peak; resolution " + (a.falseAlarmResolution * 100).toFixed(1) + "%). This test breaks time-correlated noise and is not a calibrated false-alarm probability.");
+    const blockDetail = (a.falseAlarmBlockResults || []).map((item) =>
+      item.blockLengthObservations + "-cadence: " + item.exceedances + "/" + item.trials
+    ).join(", ");
+    notes.push("Moving-block residual bootstrap: conservative maximum " + percent + "% (" +
+      blockDetail + "; " + a.falseAlarmTotalTrials + " total surrogates). This preserves local correlations inside blocks but is not a calibrated false-alarm probability.");
   }
   if (a) notes.push(a.hasRepeatedTransit
     ? "Repeated box-shaped dips were found. The BLS depth SNR is a ranking statistic; the permutation result above is only a coarse diagnostic, not a calibrated false-alarm probability."
@@ -116,7 +130,7 @@ async function analyze(points, fileName, metadata = null) {
       excludeFlagged: $("exclude-flagged").checked,
       maxPeriodTrials: 3500,
       oversample: 5,
-      falseAlarmTrials: metadata?.benchmark ? 0 : 48,
+      falseAlarmTrials: metadata?.benchmark ? 0 : 24,
       falseAlarmSeed: 20261222
     }, analysisId);
     if (analysisId !== state.analysisId) return;
@@ -170,38 +184,68 @@ function makeDemo() {
   }
   analyze(points, "LumenDip simulated demo (not NASA data)", { mission: "Synthetic test data", fluxColumn: "SIMULATED_FLUX" }).catch(() => {});
 }
-async function loadKeplerBenchmark() {
-  const button = $("kepler-benchmark-button");
+async function loadRealBenchmark(config) {
+  const button = $(config.buttonId);
   button.disabled = true;
-  setStatus("Loading the bundled public Kepler-10 Q6 FITS benchmark…");
+  setStatus("Loading the bundled public " + config.target + " FITS benchmark…");
   try {
-    $("stellar-radius").value = "1.056";
-    $("min-period").value = "0.75";
-    $("max-period").value = "0.95";
-    $("mast-target").value = "KIC 11904151";
-    const fixtureUrl = new URL("../tests/fixtures/kepler-10-q6.fits", import.meta.url);
+    $("stellar-radius").value = String(config.stellarRadiusSolar);
+    $("min-period").value = String(config.minPeriodDays);
+    $("max-period").value = String(config.maxPeriodDays);
+    $("mast-target").value = config.catalogId;
+    const fixtureUrl = new URL(config.fixturePath, import.meta.url);
     const response = await fetch(fixtureUrl, { credentials: "same-origin", cache: "no-cache" });
-    if (!response.ok) throw new Error("Could not load the bundled Kepler-10 benchmark (HTTP " + response.status + ").");
-    const buffer = await response.arrayBuffer();
-    const parsed = parseFitsLightCurve(buffer, {
+    if (!response.ok) throw new Error("Could not load the bundled " + config.target + " benchmark (HTTP " + response.status + ").");
+    const parsed = parseFitsLightCurve(await response.arrayBuffer(), {
       excludeFlagged: false,
-      fileName: "kplr011904151-2010265121752_llc.fits"
+      fileName: config.productName
     });
     const metadata = {
       ...parsed.metadata,
       mission: "Kepler",
-      target: "Kepler-10 b / KIC 11904151",
+      target: config.target + " / " + config.catalogId,
       benchmark: true,
-      referencePeriodDays: 0.83749070,
-      searchRangeDays: [0.75, 0.95],
-      archive: "MAST public Kepler Q6"
+      benchmarkTarget: config.target,
+      referencePeriodDays: config.referencePeriodDays,
+      searchRangeDays: [config.minPeriodDays, config.maxPeriodDays],
+      archive: "MAST public Kepler " + config.quarter
     };
-    await analyze(parsed.points, "Kepler-10 Q6 · public MAST PDCSAP FITS", metadata);
+    await analyze(parsed.points, config.displayName, metadata);
   } catch (error) {
-    setStatus(error.message || "Could not load the Kepler-10 benchmark.", "error");
+    setStatus(error.message || "Could not load the " + config.target + " benchmark.", "error");
   } finally {
     button.disabled = false;
   }
+}
+async function loadKepler10Benchmark() {
+  await loadRealBenchmark({
+    buttonId: "kepler-benchmark-button",
+    fixturePath: "../tests/fixtures/kepler-10-q6.fits",
+    target: "Kepler-10 b",
+    catalogId: "KIC 11904151",
+    productName: "kplr011904151-2010265121752_llc.fits",
+    displayName: "Kepler-10 Q6 · public MAST PDCSAP FITS",
+    quarter: "Q6",
+    stellarRadiusSolar: 0.98,
+    minPeriodDays: 0.75,
+    maxPeriodDays: 0.95,
+    referencePeriodDays: 0.83749070
+  });
+}
+async function loadKepler8Benchmark() {
+  await loadRealBenchmark({
+    buttonId: "kepler8-benchmark-button",
+    fixturePath: "../tests/fixtures/kepler-8-q1.fits",
+    target: "Kepler-8 b",
+    catalogId: "KIC 006922244",
+    productName: "kplr006922244-2009166043257_llc.fits",
+    displayName: "Kepler-8 Q1 · public MAST PDCSAP FITS",
+    quarter: "Q1",
+    stellarRadiusSolar: 1.05,
+    minPeriodDays: 3.3,
+    maxPeriodDays: 3.75,
+    referencePeriodDays: 3.522498429
+  });
 }
 function renderMastResults(observations) {
   const container = $("mast-results");
@@ -324,7 +368,8 @@ function wire() {
   });
   drop.addEventListener("drop", (event) => loadFile(event.dataTransfer.files[0]));
   $("demo-button").addEventListener("click", makeDemo);
-  $("kepler-benchmark-button").addEventListener("click", loadKeplerBenchmark);
+  $("kepler-benchmark-button").addEventListener("click", loadKepler10Benchmark);
+  $("kepler8-benchmark-button").addEventListener("click", loadKepler8Benchmark);
   $("mast-search").addEventListener("click", searchNASA);
   $("mast-target").addEventListener("keydown", (event) => { if (event.key === "Enter") searchNASA(); });
   $("mode-raw").addEventListener("click", () => { state.mode = "raw"; render(); });
