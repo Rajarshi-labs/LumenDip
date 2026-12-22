@@ -88,6 +88,76 @@ function makeScaledTimeFits() {
   return buffer;
 }
 
+function makeAuxiliaryColumnsFits() {
+  const primary = makeHeader([
+    ["SIMPLE", true], ["BITPIX", 8], ["NAXIS", 0], ["EXTEND", true], ["BJDREFI", 2457000]
+  ]);
+  const count = 12;
+  const rowLength = 36;
+  const extension = makeHeader([
+    ["XTENSION", "BINTABLE"], ["BITPIX", 8], ["NAXIS", 2], ["NAXIS1", rowLength],
+    ["NAXIS2", count], ["PCOUNT", 0], ["GCOUNT", 1], ["TFIELDS", 6], ["EXTNAME", "LIGHTCURVE"],
+    ["TTYPE1", "CHANNEL_NAME"], ["TFORM1", "4A"],
+    ["TTYPE2", "TIME"], ["TFORM2", "1D"], ["TUNIT2", "d"],
+    ["TTYPE3", "AUX_VECTOR"], ["TFORM3", "3E"],
+    ["TTYPE4", "PDCSAP_FLUX"], ["TFORM4", "1E"],
+    ["TTYPE5", "PDCSAP_FLUX_ERR"], ["TFORM5", "1E"],
+    ["TTYPE6", "SAP_QUALITY"], ["TFORM6", "1J"]
+  ]);
+  const dataLength = Math.ceil(count * rowLength / 2880) * 2880;
+  const buffer = new ArrayBuffer(primary.length + extension.length + dataLength);
+  const bytes = new Uint8Array(buffer);
+  bytes.set(primary, 0);
+  bytes.set(extension, primary.length);
+  const view = new DataView(buffer);
+  const dataStart = primary.length + extension.length;
+  for (let row = 0; row < count; row += 1) {
+    const offset = dataStart + row * rowLength;
+    bytes.set(new TextEncoder().encode("TARG"), offset);
+    view.setFloat64(offset + 4, row * 0.02, false);
+    view.setFloat32(offset + 12, 1, false);
+    view.setFloat32(offset + 16, 2, false);
+    view.setFloat32(offset + 20, 3, false);
+    view.setFloat32(offset + 24, 1 - (row === 5 ? 0.01 : 0), false);
+    view.setFloat32(offset + 28, 0.001, false);
+    view.setInt32(offset + 32, 0, false);
+  }
+  return buffer;
+}
+
+function makeMjdReferenceFits() {
+  const primary = makeHeader([
+    ["SIMPLE", true], ["BITPIX", 8], ["NAXIS", 0], ["EXTEND", true],
+    ["MJDREFI", 56999], ["MJDREFF", 0.5]
+  ]);
+  const count = 12;
+  const rowLength = 20;
+  const extension = makeHeader([
+    ["XTENSION", "BINTABLE"], ["BITPIX", 8], ["NAXIS", 2], ["NAXIS1", rowLength],
+    ["NAXIS2", count], ["PCOUNT", 0], ["GCOUNT", 1], ["TFIELDS", 4],
+    ["TIMEUNIT", "d"], ["TIMEZERO", 0],
+    ["TTYPE1", "TIME"], ["TFORM1", "1D"], ["TUNIT1", "s"],
+    ["TTYPE2", "PDCSAP_FLUX"], ["TFORM2", "1E"],
+    ["TTYPE3", "PDCSAP_FLUX_ERR"], ["TFORM3", "1E"],
+    ["TTYPE4", "QUALITY"], ["TFORM4", "1J"]
+  ]);
+  const dataLength = Math.ceil(count * rowLength / 2880) * 2880;
+  const buffer = new ArrayBuffer(primary.length + extension.length + dataLength);
+  const bytes = new Uint8Array(buffer);
+  bytes.set(primary, 0);
+  bytes.set(extension, primary.length);
+  const view = new DataView(buffer);
+  const dataStart = primary.length + extension.length;
+  for (let row = 0; row < count; row += 1) {
+    const offset = dataStart + row * rowLength;
+    view.setFloat64(offset, row * 86400, false);
+    view.setFloat32(offset + 8, 1, false);
+    view.setFloat32(offset + 12, 0.001, false);
+    view.setInt32(offset + 16, 0, false);
+  }
+  return buffer;
+}
+
 test("reads Kepler/TESS-style binary-table FITS light curves and BJD reference", () => {
   const parsed = parseFitsLightCurve(makeTestFits(), { excludeFlagged: false, fileName: "test.fits" });
   assert.equal(parsed.points.length, 12);
@@ -126,4 +196,19 @@ test("applies FITS column scaling, integer nulls and TIMEZERO before converting 
   assert.ok(Math.abs(parsed.points[2].time - (2457000 + 220 / 86400)) < 1e-10);
   assert.equal(parsed.points[0].flux, 101);
   assert.ok(Math.abs(parsed.points[0].error - 0.001) < 1e-9);
+});
+
+test("skips unrelated text and vector columns while reading scalar photometry fields", () => {
+  const parsed = parseFitsLightCurve(makeAuxiliaryColumnsFits(), { excludeFlagged: false });
+  assert.equal(parsed.points.length, 12);
+  assert.equal(parsed.points[0].time, 2457000);
+  assert.equal(parsed.points[0].flux, 1);
+  assert.equal(parsed.metadata.fluxColumn, "PDCSAP_FLUX");
+});
+
+test("honors TUNIT on the TIME column and MJDREF integer/fractional offsets", () => {
+  const parsed = parseFitsLightCurve(makeMjdReferenceFits(), { excludeFlagged: false });
+  assert.equal(parsed.points.length, 12);
+  assert.ok(Math.abs(parsed.points[0].time - 2457000) < 1e-10);
+  assert.ok(Math.abs(parsed.points[1].time - 2457001) < 1e-10);
 });
