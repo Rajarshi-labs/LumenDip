@@ -156,6 +156,17 @@ function estimateConditionalUncertainties(vector, data, fixed, options, fitted) 
     return Number.isFinite(variance) && variance > 0 ? Math.sqrt(variance) * inflation : null;
   });
   if (standardErrors.some((value) => value === null)) return null;
+
+  // A finite inverse is not automatically an identifiable parameter set.
+  // Reject covariance estimates whose errors span the physical parameter domain.
+  const fitted = buildParameters(vector, fixed.periodDays, fixed.limbDarkening);
+  if (
+    standardErrors[0] > fixed.periodDays * 0.1 ||
+    standardErrors[1] > Math.max(0.01, fitted.radiusRatio * 0.5) ||
+    standardErrors[2] > 1 + fitted.radiusRatio ||
+    standardErrors[3] > fitted.scaledSemiMajorAxis ||
+    standardErrors[4] > 0.05
+  ) return null;
   return {
     standardErrors: {
       epochDays: standardErrors[0],
@@ -174,8 +185,8 @@ function estimateConditionalUncertainties(vector, data, fixed, options, fitted) 
 function nelderMead(initial, steps, objective, options = {}) {
   const dimension = initial.length;
   const maximumIterations = Math.max(100, Math.min(2000, Math.floor(Number(options.maxIterations) || 500)));
-  const scoreTolerance = Math.max(1e-12, Number(options.scoreTolerance) || 1e-9);
-  const parameterTolerance = Math.max(1e-7, Number(options.parameterTolerance) || 1e-4);
+  const scoreTolerance = Math.max(1e-12, Number(options.scoreTolerance) || 1e-8);
+  const parameterTolerance = Math.max(1e-7, Number(options.parameterTolerance) || 1e-3);
   const simplex = [initial.slice()];
   for (let index = 0; index < dimension; index += 1) {
     const vertex = initial.slice();
@@ -337,9 +348,9 @@ export function fitTransitModel(inputPoints, analysis, options = {}) {
   const residualRms = Math.sqrt(
     fluxes.reduce((sum, value, index) => sum + (value - evaluated.modelFlux[index]) ** 2, 0) / fluxes.length
   );
-  const conditionalUncertainty = estimateConditionalUncertainties(
-    optimized.vector, data, fixed, options, evaluated
-  );
+  const conditionalUncertainty = optimized.converged
+    ? estimateConditionalUncertainties(optimized.vector, data, fixed, options, evaluated)
+    : null;
 
   return {
     method: "bounded Nelder-Mead fit of a quadratic-limb-darkened circular-orbit transit model",
@@ -349,6 +360,7 @@ export function fitTransitModel(inputPoints, analysis, options = {}) {
     fittedParameters: evaluated.parameters,
     iterations: optimized.iterations,
     converged: optimized.converged,
+    optimizerStatus: optimized.converged ? "converged" : "maximum-iterations-or-simplex-stall",
     objectiveWeightedMeanSquare: evaluated.score,
     noTransitWeightedMeanSquare: simpleSquares / weights.reduce((sum, value) => sum + value, 0),
     residualRms,
@@ -367,7 +379,11 @@ export function fitTransitModel(inputPoints, analysis, options = {}) {
       ? Math.max(1, Math.min(31, Math.floor(Number(options.exposureSubsamples) || 7)))
       : 1,
     limbDarkening,
-    uncertaintyStatus: conditionalUncertainty ? "Conditional local-linear errors available; not full astrophysical uncertainties." : "Conditional errors unavailable because the local weighted Jacobian is singular or ill-conditioned.",
+    uncertaintyStatus: conditionalUncertainty
+      ? "Conditional local-linear errors available; not full astrophysical uncertainties."
+      : optimized.converged
+        ? "Conditional errors unavailable because the local weighted Jacobian is singular, ill-conditioned or spans a physical parameter domain."
+        : "Conditional errors withheld because the optimizer did not converge.",
     points: selected.map((point, index) => ({
       time: point.time,
       observedFlux: point.normalized,
