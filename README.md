@@ -77,16 +77,21 @@ npm run test:e2e
 
 npm test runs JavaScript syntax checks and Node regression tests covering:
 
-- CSV and whitespace parsing, sorting, duplicate handling and invalid files.
-- Recovery of injected repeated transit periods.
-- Rejection of single-event and flat-noise false positives.
-- Quality-flag masking, normalized flux-error weighting, weighted BLS depth/duration estimates, odd/even and secondary-eclipse controls.
-- Reproducibility and finite resolution of the multi-scale moving-block residual bootstrap.
-- FITS binary-table parsing, BJD reference handling, mission-specific SAP_QUALITY filtering and the real Kepler-10 Q6 and Kepler-8 Q1 period-recovery benchmarks, a real-noise injection-recovery test, an eclipsing-binary impostor, a time-scrambled negative control and multi-scale block-bootstrap determinism.
-- MAST and NASA Exoplanet Archive request contracts.
-- Main page asset wiring.
+- CSV/TSV/TXT/DAT parsing, blank-cell rejection, sorting, duplicate handling, invalid rows and quality masks.
+- Canonical quality filtering before duplicate-cadence merging, bitmask-preserving quality aggregation and overflow-safe inverse-variance averaging.
+- Gaussian-noise calibration, full-sample robust MAD, one-sided outlier robustness and quoted-error floors.
+- Weighted BLS frequency grids, multiple local-peak refinement, phase-bin duration quantization and observed-event semantics.
+- Segment-preserving moving-block residual resampling, deterministic surrogate diagnostics, sampled-block units and finite resolution.
+- Gap-aware transit-protected detrending, out-of-transit window sizing, short-segment fallback and uncertainty propagation.
+- Circular quadratic-limb-darkened transit geometry, finite-exposure integration, geometric overlap benchmarks and physical parameter constraints.
+- Physical transit fitting, synthetic-parameter recovery, optimizer convergence and conditional covariance diagnostics.
+- Real Kepler-10 Q6 and Kepler-8 Q1 FITS checksums, quality filtering, period recovery and physical transit fitting.
+- FITS scalar science fields with auxiliary vector/text columns, TSCAL/TZERO/TNULL, TIMEZERO, BJD/JD/MJD references, column-specific time units, TDB provenance and truncated-HDU rejection.
+- Real-noise injection recovery, eclipsing-binary odd/even and secondary-eclipse controls, time-scrambled negative controls and candidate-screening safeguards.
+- Worker lifecycle, superseded-request cancellation, local fallback cancellation and MAST request-race handling.
+- MAST and NASA Exoplanet Archive request contracts, plus main-page asset wiring.
 
-npm run test:e2e runs Playwright Chromium checks covering page load, background-worker demo analysis, real Kepler-10 Q6 and Kepler-8 Q1 benchmark loading, manual CSV upload, a mocked MAST → FITS → quality-filtered import, Exoplanet Archive rendering, and mobile layout overflow.
+npm run test:e2e runs Playwright Chromium checks covering page load, background-worker demo analysis, real Kepler-10 Q6 and Kepler-8 Q1 benchmark loading, manual CSV upload, a mocked MAST → FITS → quality-filtered import, Exoplanet Archive rendering, rapid dataset switching/cancellation, BJD(TDB) provenance display, and mobile layout overflow.
 
 ## Input format
 
