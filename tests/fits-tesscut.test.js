@@ -83,7 +83,7 @@ test("TESSCut parser sums only APERTURE=1 pixels and combines pixel uncertaintie
 });
 
 test("TESSCut parser applies QUALITY filtering and drops invalid cadence times", () => {
-  const result = parseTessCutLightCurve(toArrayBuffer(makeFits({ badTimeRow: 4 }), { excludeFlagged: true });
+  const result = parseTessCutLightCurve(toArrayBuffer(makeFits({ badTimeRow: 4 })), { excludeFlagged: true });
   assert.equal(result.points.length, 11);
   assert.equal(result.metadata.rejectedQualityCount, 1);
   assert.equal(result.metadata.rejectedInvalidCount, 1);
