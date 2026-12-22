@@ -1,3 +1,5 @@
+import { prepareLightCurve } from "./data-preparation.js";
+
 // Minimal, standards-aware FITS binary-table reader for public Kepler/K2/TESS
 // light-curve products. It intentionally supports scalar columns only.
 const BLOCK_SIZE = 2880;
@@ -125,9 +127,7 @@ export function parseFitsLightCurve(buffer, options = {}) {
     /^(h|hr|hour|hours)$/.test(timeUnit) ? 1 / 24 : 1;
   const columns = [chosen.time, chosen.flux, chosen.error, chosen.quality].filter(Boolean);
   const points = [];
-  let rejectedQualityCount = 0;
   let rejectedInvalidCount = 0;
-  const excludeFlagged = options.excludeFlagged !== false;
 
   for (let row = 0; row < chosen.rowCount; row += 1) {
     const base = chosen.offset + row * chosen.rowLength;
@@ -138,31 +138,29 @@ export function parseFitsLightCurve(buffer, options = {}) {
     if (!Number.isFinite(timeValue) || !Number.isFinite(fluxValue) || fluxValue === 0) {
       rejectedInvalidCount += 1; continue;
     }
-    if (excludeFlagged && qualityValue !== null && qualityValue !== 0) {
-      rejectedQualityCount += 1; continue;
-    }
     const time = (timeValue * timeScale) + reference;
     const error = Number.isFinite(errorValue) && errorValue > 0 ? errorValue : null;
     points.push({ time, flux: fluxValue, error, quality: qualityValue, source: "MAST FITS" });
   }
   if (points.length < 10) {
-    throw new Error("FITS file contained fewer than 10 usable observations after quality filtering.");
+    throw new Error("FITS file contained fewer than 10 finite observations before quality filtering.");
   }
-  points.sort((a, b) => a.time - b.time);
+  const prepared = prepareLightCurve(points, { excludeFlagged: options.excludeFlagged !== false });
   return {
-    points,
+    points: prepared.points,
     metadata: {
       mission: primaryHeader.TELESCOP || meta.TELESCOP || "Unknown mission",
       object: primaryHeader.OBJECT || meta.OBJECT || primaryHeader.KEPLERID || primaryHeader.TICID || "Unknown target",
       fluxColumn: chosen.flux.name,
       qualityColumnPresent: Boolean(chosen.quality),
-      qualityMode: excludeFlagged ? "QUALITY = 0 only" : "All quality values retained",
-      rejectedQualityCount,
+      qualityMode: prepared.excludeFlagged ? "QUALITY = 0 only" : "All quality values retained",
+      rejectedQualityCount: prepared.rejectedQualityCount,
       rejectedInvalidCount,
+      duplicateCount: prepared.duplicateCount,
       timeScale: primaryHeader.TIMESYS || meta.TIMESYS || "Unknown",
       timeUnit: "BJD days",
-      observationStart: points[0].time,
-      observationEnd: points[points.length - 1].time,
+      observationStart: prepared.points[0].time,
+      observationEnd: prepared.points[prepared.points.length - 1].time,
       productName: options.fileName || "MAST FITS product"
     }
   };
