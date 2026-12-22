@@ -34,6 +34,8 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 - MAST and Exoplanet Archive requests have a 30-second default timeout, support cancellation and reject malformed payloads. MAST FITS downloads enforce the 100 MB limit while streaming the response.
 - Includes reproducible real-observation regression benchmarks for Kepler-10 b and Kepler-8 b using public Kepler Q6 and Q1 PDCSAP FITS products.
 
+- Supports a browser-side MAST TESSCut backend: anonymous sector discovery, bounded cutout ZIP downloads, ZIP integrity checks and aperture-summed FITS pixel photometry. The parser applies the TESS APERTURE image to each cadence's FLUX/FLUX_ERR pixel vectors, preserves QUALITY flags and BJD/TDB metadata, and returns the same time/flux point structure used by the analysis engine. This backend is implemented and regression-tested; it is not connected to the visible workspace controls yet.
+
 ### Red-noise bootstrap diagnostic
 
 When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks of 6, 12 and 24 sampled observations independently within uninterrupted observing segments. It searches each surrogate on the same coarse BLS grid and reports the **largest** small-sample-corrected exceedance rate across the three block lengths. The browser runs 24 surrogates per block length (72 in total); the per-scale resolution is 4%. For datasets above the bootstrap point limit, the sampled series is uniformly downsampled and the result records that stride; block lengths are then in sampled-observation units, not raw mission cadences.
@@ -93,7 +95,7 @@ npm test runs JavaScript syntax checks and Node regression tests covering:
 - FITS scalar science fields with auxiliary vector/text columns, TSCAL/TZERO/TNULL, TIMEZERO, BJD/JD/MJD references, column-specific time units, TDB provenance and truncated-HDU rejection.
 - Real-noise injection recovery across a 16-case period/depth/duration matrix with a Wilson interval, eclipsing-binary odd/even and secondary-eclipse controls, time-scrambled negative controls and candidate-screening safeguards.
 - Worker lifecycle, superseded-request cancellation, local fallback cancellation and MAST request-race handling.
-- MAST observation/product and streamed-download contracts; NASA KIC/TIC/TOI and named-system alias lookup; PSCompPars host/planet queries; Gaia DR3 cone-search request/response contracts, coordinate limits, lossless 64-bit source IDs, timeout and cancellation.
+- MAST observation/product and streamed-download contracts; TESSCut sector/cutout requests, ZIP decompression and integrity checks, TESS aperture-summed pixel photometry; NASA KIC/TIC/TOI and named-system alias lookup; PSCompPars host/planet queries; Gaia DR3 cone-search request/response contracts, coordinate limits, lossless 64-bit source IDs, timeout and cancellation.
 - Main-page asset wiring and named-target browser workflow, including KIC-alias fallback and Gaia catalog enrichment.
 
 npm run test:e2e runs Playwright Chromium checks covering page load, background-worker demo analysis, real Kepler-10 Q6 and Kepler-8 Q1 benchmark loading, manual CSV upload, a mocked MAST → FITS → quality-filtered import, Exoplanet Archive rendering, rapid dataset switching/cancellation, BJD(TDB) provenance display, and mobile layout overflow.
