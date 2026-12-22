@@ -30,7 +30,11 @@ function countObservedEvents(points, period, epoch, durationDays, noise, baselin
     const medianNoise = values.length === 2
       ? noise / Math.SQRT2
       : 1.2533141373155 * noise / Math.sqrt(values.length);
-    if (baseline - eventMedian > Math.max(medianNoise * 3, expectedDepth * 0.25, 1e-6)) events += 1;
+    // Event count is a coverage/consistency diagnostic, not an independent
+    // 3-sigma detection in each orbit. The global BLS score is the combined
+    // periodic statistic; requiring 3-sigma per event would reject shallow
+    // planets whose individual long-cadence transits are below single-event SNR.
+    if (baseline - eventMedian > Math.max(medianNoise, expectedDepth * 0.25, 1e-6)) events += 1;
   }
   return events;
 }
