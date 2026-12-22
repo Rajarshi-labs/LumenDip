@@ -425,3 +425,115 @@ test("measures whether gap-aware detrending improves Kepler-8 real-noise injecti
   assert.ok(byWindow[2] >= 2, "2-day detrending must retain the measured recovery floor");
   assert.ok(byWindow[5] >= 2, "5-day detrending must retain the measured recovery floor");
 });
+
+
+test("compares broad and injected-period-local searches for Kepler-8 aliases", (t) => {
+  const parsed = loadKepler8();
+  const clean = prepareLightCurve(parsed.points, { excludeFlagged: true }).points;
+  const periodCases = [
+    { period: 2.1, broadMin: 1.85, broadMax: 2.35 },
+    { period: 4.5, broadMin: 4.2, broadMax: 4.8 }
+  ];
+  const depthsPpm = [1000, 2500];
+  const durationsHours = [1.5, 3];
+  const outcomes = [];
+
+  for (const periodCase of periodCases) {
+    for (const depthPpm of depthsPpm) {
+      for (const durationHours of durationsHours) {
+        const epoch = clean[0].time + (clean[1].time - clean[0].time) * 10;
+        const injected = injectBox(clean, {
+          period: periodCase.period,
+          epoch,
+          durationHours,
+          primaryDepth: depthPpm / 1e6
+        });
+        const common = {
+          maxPeriodTrials: 1800,
+          bins: 256,
+          oversample: 5,
+          excludeFlagged: true,
+          bootstrapTrialsPerBlock: 0
+        };
+        const broad = analyzeLightCurve(injected, {
+          ...common,
+          minPeriodDays: periodCase.broadMin,
+          maxPeriodDays: periodCase.broadMax
+        });
+        const broadMorePeaks = analyzeLightCurve(injected, {
+          ...common,
+          minPeriodDays: periodCase.broadMin,
+          maxPeriodDays: periodCase.broadMax,
+          maxRefinementPeaks: 12
+        });
+        const local = analyzeLightCurve(injected, {
+          ...common,
+          minPeriodDays: periodCase.period - 0.05,
+          maxPeriodDays: periodCase.period + 0.05
+        });
+        const broadErrorMinutes = broad.periodDays
+          ? Math.abs(broad.periodDays - periodCase.period) * 24 * 60
+          : null;
+        const broadMorePeaksErrorMinutes = broadMorePeaks.periodDays
+          ? Math.abs(broadMorePeaks.periodDays - periodCase.period) * 24 * 60
+          : null;
+        const localErrorMinutes = local.periodDays
+          ? Math.abs(local.periodDays - periodCase.period) * 24 * 60
+          : null;
+        outcomes.push({
+          injectedPeriodDays: periodCase.period,
+          depthPpm,
+          durationHours,
+          broad: {
+            recoveredPeriodDays: broad.periodDays,
+            errorMinutes: broadErrorMinutes,
+            score: broad.bestPeriodScore,
+            events: broad.eventCount,
+            gridLimited: broad.periodGridLimited,
+            refinedPeaks: broad.refinedPeakCount
+          },
+          broadMorePeaks: {
+            recoveredPeriodDays: broadMorePeaks.periodDays,
+            errorMinutes: broadMorePeaksErrorMinutes,
+            score: broadMorePeaks.bestPeriodScore,
+            events: broadMorePeaks.eventCount,
+            gridLimited: broadMorePeaks.periodGridLimited,
+            refinedPeaks: broadMorePeaks.refinedPeakCount
+          },
+          local: {
+            recoveredPeriodDays: local.periodDays,
+            errorMinutes: localErrorMinutes,
+            score: local.bestPeriodScore,
+            events: local.eventCount,
+            gridLimited: local.periodGridLimited
+          }
+        });
+      }
+    }
+  }
+
+  const broadRecoveries = outcomes.filter((item) =>
+    Number.isFinite(item.broad.errorMinutes) && item.broad.errorMinutes <= 5 && item.broad.events >= 2
+  ).length;
+  const broadMorePeaksRecoveries = outcomes.filter((item) =>
+    Number.isFinite(item.broadMorePeaks.errorMinutes) &&
+    item.broadMorePeaks.errorMinutes <= 5 && item.broadMorePeaks.events >= 2
+  ).length;
+  const localRecoveries = outcomes.filter((item) =>
+    Number.isFinite(item.local.errorMinutes) && item.local.errorMinutes <= 5 && item.local.events >= 2
+  ).length;
+  t.diagnostic("Kepler-8 broad-vs-local period search: " + JSON.stringify({
+    total: outcomes.length,
+    broadRecoveries,
+    broadMorePeaksRecoveries,
+    localRecoveries,
+    outcomes
+  }));
+
+  assert.equal(outcomes.length, 8);
+  assert.ok(outcomes.every((item) =>
+    Number.isFinite(item.broad.score) &&
+    Number.isFinite(item.broadMorePeaks.score) &&
+    Number.isFinite(item.local.score)
+  ), "all three search configurations must return finite BLS scores");
+});
