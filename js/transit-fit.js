@@ -159,12 +159,12 @@ function estimateConditionalUncertainties(vector, data, fixed, options, fitted) 
 
   // A finite inverse is not automatically an identifiable parameter set.
   // Reject covariance estimates whose errors span the physical parameter domain.
-  const fitted = buildParameters(vector, fixed.periodDays, fixed.limbDarkening);
+  const fittedParameters = buildParameters(vector, fixed.periodDays, fixed.limbDarkening);
   if (
     standardErrors[0] > fixed.periodDays * 0.1 ||
-    standardErrors[1] > Math.max(0.01, fitted.radiusRatio * 0.5) ||
-    standardErrors[2] > 1 + fitted.radiusRatio ||
-    standardErrors[3] > fitted.scaledSemiMajorAxis ||
+    standardErrors[1] > Math.max(0.01, fittedParameters.radiusRatio * 0.5) ||
+    standardErrors[2] > 1 + fittedParameters.radiusRatio ||
+    standardErrors[3] > fittedParameters.scaledSemiMajorAxis ||
     standardErrors[4] > 0.05
   ) return null;
   return {
