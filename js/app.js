@@ -1,14 +1,51 @@
 import { parseLightCurve } from "./parser.js";
+import { parseFitsLightCurve } from "./fits.js";
 import { analyzeLightCurve, foldLightCurve } from "./analysis.js";
 import { drawLightCurve, drawPhaseCurve } from "./chart.js";
+import { searchMastLightCurves, getMastLightCurveProducts, downloadMastProduct, searchExoplanetArchive } from "./mast.js";
 
 const $ = (id) => document.getElementById(id);
-const state = { points: [], analysis: null, mode: "raw", fileName: "No dataset loaded" };
+const state = {
+  points: [], analysis: null, mode: "normalized", fileName: "No dataset loaded",
+  metadata: null, analysisId: 0, worker: null, workerRequests: new Map(), mastAbort: null
+};
 const number = (value, digits = 2) => Number.isFinite(value) ? value.toFixed(digits) : "—";
 function setStatus(message, kind = "info") {
   const node = $("status");
   node.textContent = message;
   node.dataset.kind = kind;
+}
+function getWorker() {
+  if (state.worker) return state.worker;
+  if (typeof Worker === "undefined") return null;
+  try {
+    state.worker = new Worker(new URL("./analysis-worker.js", import.meta.url), { type: "module" });
+    state.worker.addEventListener("message", (event) => {
+      const pending = state.workerRequests.get(event.data?.id);
+      if (!pending) return;
+      state.workerRequests.delete(event.data.id);
+      if (event.data.error) pending.reject(new Error(event.data.error));
+      else pending.resolve(event.data.result);
+    });
+    state.worker.addEventListener("error", (event) => {
+      const reason = new Error(event.message || "Analysis worker crashed.");
+      for (const pending of state.workerRequests.values()) pending.reject(reason);
+      state.workerRequests.clear();
+      state.worker?.terminate();
+      state.worker = null;
+    });
+    return state.worker;
+  } catch {
+    return null;
+  }
+}
+function runAnalysis(points, options, id) {
+  const worker = getWorker();
+  if (!worker) return Promise.resolve().then(() => analyzeLightCurve(points, options));
+  return new Promise((resolve, reject) => {
+    state.workerRequests.set(id, { resolve, reject });
+    worker.postMessage({ id, points, options });
+  });
 }
 function render() {
   const a = state.analysis;
@@ -17,20 +54,27 @@ function render() {
   $("baseline").textContent = a ? number(a.baselineFlux, 6) : "—";
   $("depth").textContent = a ? number(a.depthPpm, 0) + " ppm" : "—";
   $("snr").textContent = a ? number(a.snr, 1) + "σ" : "—";
-  $("period").textContent = a?.periodDays ? number(a.periodDays, 4) + " d" : "Not constrained";
+  $("period").textContent = a?.periodDays ? number(a.periodDays, 5) + " d" : "Not constrained";
   $("duration").textContent = a?.durationHours ? number(a.durationHours, 2) + " h" : "—";
   $("radius").textContent = a?.radiusEarth ? number(a.radiusEarth, 2) + " R⊕*" : "—";
   $("events").textContent = a ? String(a.eventCount) : "—";
   $("result-title").textContent = a ? a.status : "Waiting for observations";
-  $("result-detail").textContent = a
-    ? ((a.searchWasSampled ? "Period search used " + a.searchPointCount.toLocaleString() + " evenly spaced observations for browser performance. " : "") + (a.candidate
-      ? "The periodic box-search signal passes a 7.1σ screening heuristic. This is a candidate, not a confirmed planet."
-      : a.hasRepeatedTransit
-        ? "A repeating dip was found, but its signal-to-noise is below the screening threshold. Inspect the data and observing window."
-        : a.eventCount === 1
-          ? "One possible dip is visible. A single event cannot establish an orbital period; more observations are required."
-          : "No robust repeated transit was identified in this dataset."))
-    : "Load a time/flux dataset to calculate transit metrics.";
+  const notes = [];
+  if (state.metadata?.mission) notes.push("Archive: " + state.metadata.mission + ".");
+  if (state.metadata?.fluxColumn) notes.push("Flux column: " + state.metadata.fluxColumn + ".");
+  if (a?.rejectedQualityCount) notes.push(a.rejectedQualityCount.toLocaleString() + " flagged points excluded.");
+  if (a?.searchWasSampled) notes.push("Period search used a uniform " + a.searchPointCount.toLocaleString() + "-point sample.");
+  if (a?.periodGridLimited) notes.push("Period grid was capped at " + a.periodTrialCount.toLocaleString() + " trials; refine the period range for more precision.");
+  if (a?.falseAlarmProbability !== null && a?.falseAlarmProbability !== undefined) {
+    const percent = (a.falseAlarmProbability * 100).toFixed(1);
+    notes.push("Coarse permutation diagnostic: " + percent + "% (" + a.falseAlarmExceedances + "/" + a.falseAlarmTrials + " shuffled curves at or above the observed peak; resolution " + (a.falseAlarmResolution * 100).toFixed(1) + "%). This test breaks time-correlated noise and is not a calibrated false-alarm probability.");
+  }
+  if (a) notes.push(a.hasRepeatedTransit
+    ? "Repeated box-shaped dips were found. The BLS depth SNR is a ranking statistic; the permutation result above is only a coarse diagnostic, not a calibrated false-alarm probability."
+    : a.eventCount === 1
+      ? "One possible dip is visible. A single event cannot establish an orbital period."
+      : "No robust repeated transit was identified.");
+  $("result-detail").textContent = notes.join(" ");
   $("result-card").dataset.state = a ? (a.candidate ? "candidate" : "review") : "empty";
   drawLightCurve($("light-curve"), a ? a.points : [], state.mode);
   const folded = a?.periodDays ? foldLightCurve(a.points, a.periodDays, a.epoch) : [];
@@ -39,9 +83,9 @@ function render() {
   $("mode-normalized").classList.toggle("active", state.mode === "normalized");
   $("mode-raw").setAttribute("aria-pressed", String(state.mode === "raw"));
   $("mode-normalized").setAttribute("aria-pressed", String(state.mode === "normalized"));
-  $("stellar-assumption").textContent = a ? " *Using assumed stellar radius " + number(a.stellarRadiusSolar, 2) + " R☉." : " *Requires an assumed stellar radius.";
+  $("stellar-assumption").textContent = a ? "*Using assumed stellar radius " + number(a.stellarRadiusSolar, 2) + " R☉; radius assumes a simple central opaque-planet transit." : "*Requires an assumed stellar radius.";
 }
-function analyze(points, fileName) {
+async function analyze(points, fileName, metadata = null) {
   const stellarRadius = Number($("stellar-radius").value);
   const minPeriod = Number($("min-period").value);
   const maxPeriod = Number($("max-period").value);
@@ -49,29 +93,49 @@ function analyze(points, fileName) {
     throw new Error("Check the stellar radius and period-search limits.");
   }
   state.points = points;
-  state.analysis = analyzeLightCurve(points, { stellarRadiusSolar: stellarRadius, minPeriodDays: minPeriod, maxPeriodDays: maxPeriod });
   state.fileName = fileName;
-  state.mode = "normalized";
-  render();
-  const a = state.analysis;
-  setStatus("Analysed " + a.pointCount.toLocaleString() + " observations. " + a.status + ".", a.candidate ? "success" : "warning");
+  state.metadata = metadata;
+  state.analysis = null;
+  const analysisId = ++state.analysisId;
+  setStatus("Running weighted BLS search in a background worker…");
+  try {
+    const result = await runAnalysis(points, {
+      stellarRadiusSolar: stellarRadius,
+      minPeriodDays: minPeriod,
+      maxPeriodDays: maxPeriod,
+      excludeFlagged: $("exclude-flagged").checked,
+      maxPeriodTrials: 3500,
+      oversample: 5,
+      falseAlarmTrials: 48,
+      falseAlarmSeed: 20261222
+    }, analysisId);
+    if (analysisId !== state.analysisId) return;
+    state.analysis = result;
+    state.mode = "normalized";
+    render();
+    setStatus("Analysed " + result.pointCount.toLocaleString() + " usable observations. " + result.status +
+      (result.rejectedQualityCount ? " Excluded " + result.rejectedQualityCount + " non-zero QUALITY observations." : ""),
+      result.candidate ? "success" : "warning");
+  } catch (error) {
+    if (analysisId === state.analysisId) setStatus(error.message || "Analysis failed.", "error");
+    throw error;
+  }
 }
 async function loadFile(file) {
   if (!file) return;
-  const ext = file.name.split(".").pop().toLowerCase();
-  if (!["csv", "txt", "tsv", "dat"].includes(ext)) {
-    setStatus("Use a CSV, TSV, DAT or TXT photometry file.", "error");
-    return;
-  }
-  if (file.size > 20 * 1024 * 1024) {
-    setStatus("File exceeds the 20 MB browser-analysis limit.", "error");
-    return;
-  }
+  const extension = file.name.split(".").pop().toLowerCase();
+  const allowed = ["csv", "txt", "tsv", "dat", "fits", "fit"];
+  if (!allowed.includes(extension)) return setStatus("Use CSV, TSV, TXT, DAT or uncompressed FITS files.", "error");
+  if (file.size > 100 * 1024 * 1024) return setStatus("File exceeds the 100 MB browser-analysis limit.", "error");
   setStatus("Reading " + file.name + "…");
   try {
-    const text = await file.text();
-    const points = parseLightCurve(text);
-    analyze(points, file.name);
+    if (extension === "fits" || extension === "fit") {
+      const parsed = parseFitsLightCurve(await file.arrayBuffer(), { excludeFlagged: false, fileName: file.name });
+      await analyze(parsed.points, file.name, parsed.metadata);
+      return;
+    }
+    const points = parseLightCurve(await file.text());
+    await analyze(points, file.name);
   } catch (error) {
     setStatus(error.message || "Could not read this dataset.", "error");
   }
@@ -79,6 +143,7 @@ async function loadFile(file) {
 function makeDemo() {
   const points = [];
   const period = 3.4, epoch = 1.7, depth = 0.038, duration = 0.14;
+  let seed = 42;
   for (let i = 0; i <= 1250; i += 1) {
     const time = i * 0.02;
     const phaseDistance = Math.abs((((time - epoch) / period + 0.5) % 1 + 1) % 1 - 0.5);
@@ -89,10 +154,121 @@ function makeDemo() {
       transit = depth * edge;
     }
     const variability = 0.0013 * Math.sin(time * 0.7) + 0.0007 * Math.sin(time * 2.1);
-    const noise = (Math.random() - 0.5) * 0.0016;
-    points.push({ time, flux: 1 + variability + noise - transit, error: 0.0008 });
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const noise = ((seed / 4294967295) - 0.5) * 0.0016;
+    points.push({ time, flux: 1 + variability + noise - transit, error: 0.0008, quality: 0 });
   }
-  analyze(points, "LumenDip simulated demo (not NASA data)");
+  analyze(points, "LumenDip simulated demo (not NASA data)", { mission: "Synthetic test data", fluxColumn: "SIMULATED_FLUX" }).catch(() => {});
+}
+function renderMastResults(observations) {
+  const container = $("mast-results");
+  container.replaceChildren();
+  const heading = document.createElement("div");
+  heading.className = "mast-result-note";
+  heading.textContent = observations.length + " MAST light-curve observations found. Select a product to download its FITS data.";
+  container.appendChild(heading);
+  for (const observation of observations) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "mast-result-button";
+    const title = document.createElement("strong");
+    title.textContent = (observation.obs_collection || "MAST") + " · " + (observation.target_name || observation.obs_id || observation.obsid);
+    const detail = document.createElement("small");
+    detail.textContent = [observation.obs_id || "Observation " + observation.obsid,
+      Number.isFinite(Number(observation.t_min)) ? "start " + number(Number(observation.t_min), 2) : "",
+      Number.isFinite(Number(observation.t_max)) ? "end " + number(Number(observation.t_max), 2) : ""].filter(Boolean).join(" · ");
+    button.append(title, detail);
+    button.addEventListener("click", () => chooseMastObservation(observation, button));
+    container.appendChild(button);
+  }
+}
+function renderArchiveReference(reference) {
+  const card = $("archive-reference");
+  const content = $("archive-reference-content");
+  content.replaceChildren();
+  if (!reference?.rows?.length) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  const label = document.createElement("div");
+  label.className = "mast-result-note";
+  label.textContent = reference.label || "NASA Exoplanet Archive cross-check";
+  content.appendChild(label);
+  for (const row of reference.rows.slice(0, 8)) {
+    const entry = document.createElement("div");
+    entry.className = "reference-result";
+    const isKepler = row.kepoi_name !== undefined;
+    const title = document.createElement("strong");
+    title.textContent = (isKepler ? row.kepoi_name : "TOI " + row.toi) + " · " +
+      (row.koi_disposition || row.tfopwg_disp || "Disposition unavailable");
+    const detail = document.createElement("small");
+    detail.textContent = isKepler
+      ? [
+          row.koi_period ? "period " + number(Number(row.koi_period), 5) + " d" : "",
+          row.koi_duration ? "duration " + number(Number(row.koi_duration), 2) + " h" : "",
+          row.koi_depth ? "depth " + number(Number(row.koi_depth), 0) + " ppm" : "",
+          row.koi_prad ? "radius " + number(Number(row.koi_prad), 2) + " R⊕" : ""
+        ].filter(Boolean).join(" · ") || "No numeric transit parameters supplied."
+      : [
+          row.pl_orbper ? "period " + number(Number(row.pl_orbper), 5) + " d" : "",
+          row.pl_trandurh ? "duration " + number(Number(row.pl_trandurh), 2) + " h" : "",
+          row.pl_trandep ? "depth " + number(Number(row.pl_trandep), 0) + " ppm" : "",
+          row.pl_rade ? "radius " + number(Number(row.pl_rade), 2) + " R⊕" : "",
+          row.st_rad ? "star " + number(Number(row.st_rad), 2) + " R☉" : ""
+        ].filter(Boolean).join(" · ") || "No numeric transit parameters supplied.";
+    entry.append(title, detail);
+    content.appendChild(entry);
+  }
+}
+async function chooseMastObservation(observation, button) {
+  const buttons = $("mast-results").querySelectorAll("button");
+  buttons.forEach((item) => { item.disabled = true; });
+  button.classList.add("loading");
+  setStatus("Looking up FITS light-curve products in MAST…");
+  try {
+    const products = await getMastLightCurveProducts(observation, state.mastAbort?.signal);
+    const product = products[0];
+    setStatus("Downloading " + product.productFilename + " from MAST…");
+    const buffer = await downloadMastProduct(product, state.mastAbort?.signal);
+    const parsed = parseFitsLightCurve(buffer, { excludeFlagged: false, fileName: product.productFilename });
+    const metadata = { ...parsed.metadata, mission: observation.obs_collection || parsed.metadata.mission, target: observation.target_name, archive: "MAST" };
+    await analyze(parsed.points, product.productFilename, metadata);
+  } catch (error) {
+    setStatus(error.message || "Could not import the selected MAST observation.", "error");
+  } finally {
+    buttons.forEach((item) => { item.disabled = false; });
+    button.classList.remove("loading");
+  }
+}
+async function searchNASA() {
+  const target = $("mast-target").value.trim();
+  if (!target) return setStatus("Enter a target name, KIC ID or TIC ID first.", "warning");
+  state.mastAbort?.abort();
+  state.mastAbort = new AbortController();
+  $("mast-results").replaceChildren();
+  $("archive-reference").hidden = true;
+  const mission = $("mast-mission").value;
+  const note = document.createElement("div");
+  note.className = "mast-result-loading";
+  note.textContent = "Searching MAST and the NASA Exoplanet Archive…";
+  $("mast-results").appendChild(note);
+  const [mastResult, referenceResult] = await Promise.allSettled([
+    searchMastLightCurves(target, mission, state.mastAbort.signal),
+    searchExoplanetArchive(target, state.mastAbort.signal)
+  ]);
+  if (mastResult.status === "fulfilled") {
+    renderMastResults(mastResult.value);
+    setStatus("MAST returned " + mastResult.value.length + " possible observations. Select one to import FITS data.", "success");
+  } else {
+    $("mast-results").replaceChildren();
+    const error = document.createElement("div");
+    error.className = "mast-result-note";
+    error.textContent = mastResult.reason?.message || "MAST search failed. You can still upload a FITS or CSV file manually.";
+    $("mast-results").appendChild(error);
+    setStatus(error.textContent, "error");
+  }
+  if (referenceResult.status === "fulfilled") renderArchiveReference(referenceResult.value);
 }
 function wire() {
   $("file-input").addEventListener("change", (event) => loadFile(event.target.files[0]));
@@ -105,11 +281,16 @@ function wire() {
   });
   drop.addEventListener("drop", (event) => loadFile(event.dataTransfer.files[0]));
   $("demo-button").addEventListener("click", makeDemo);
+  $("mast-search").addEventListener("click", searchNASA);
+  $("mast-target").addEventListener("keydown", (event) => { if (event.key === "Enter") searchNASA(); });
   $("mode-raw").addEventListener("click", () => { state.mode = "raw"; render(); });
   $("mode-normalized").addEventListener("click", () => { state.mode = "normalized"; render(); });
+  $("exclude-flagged").addEventListener("change", () => {
+    if (state.points.length) analyze(state.points, state.fileName, state.metadata).catch(() => {});
+  });
   $("reanalyze-button").addEventListener("click", () => {
     if (!state.points.length) return setStatus("Load a dataset before re-running the analysis.", "warning");
-    try { analyze(state.points, state.fileName); } catch (error) { setStatus(error.message, "error"); }
+    analyze(state.points, state.fileName, state.metadata).catch(() => {});
   });
   $("file-input").addEventListener("click", (event) => { event.target.value = ""; });
   window.addEventListener("resize", () => { if (state.analysis) render(); });

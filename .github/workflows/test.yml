@@ -1,15 +1,26 @@
-name: Test LumenDip
+name: LumenDip verification
 on:
   push:
     branches: [main, "feature/**"]
   pull_request:
     branches: [main]
+permissions:
+  contents: read
 jobs:
-  test:
+  verify:
+    name: Unit, API-contract and browser tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - run: npm test
+          node-version: 24
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Syntax and unit tests
+        run: npm test
+      - name: Install Chromium and Linux dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Desktop and mobile browser tests
+        run: npm run test:e2e
