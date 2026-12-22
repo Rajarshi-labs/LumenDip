@@ -1,0 +1,196 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { parseFitsLightCurve } from "../js/fits.js";
+import { analyzeLightCurve, median } from "../js/analysis.js";
+
+const KEPLER8_FIXTURE = new URL("./fixtures/kepler-8-q1.fits", import.meta.url);
+const KEPLER8_SHA256 = "5bc32df02be34ddacb6d95d5e2d0689623bae753f0d989639deeb4c1e5db61ed";
+const KEPLER8_PERIOD_DAYS = 3.522498429;
+
+function toArrayBuffer(buffer) {
+  return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+}
+
+function loadKepler8() {
+  const bytes = readFileSync(KEPLER8_FIXTURE);
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), KEPLER8_SHA256,
+    "fixture checksum must match the recorded Kepler Q1 MAST product");
+  const parsed = parseFitsLightCurve(toArrayBuffer(bytes), {
+    excludeFlagged: false,
+    fileName: "kplr006922244-2009166043257_llc.fits"
+  });
+  assert.equal(parsed.metadata.mission, "Kepler");
+  assert.equal(parsed.metadata.fluxColumn, "PDCSAP_FLUX");
+  assert.equal(parsed.metadata.qualityColumnPresent, true);
+  return parsed;
+}
+
+function injectBox(points, { period, epoch, durationHours, primaryDepth, secondaryDepth = 0 }) {
+  const durationDays = durationHours / 24;
+  return points.map((point) => {
+    const cycle = (point.time - epoch) / period;
+    const phase = ((cycle + 0.5) % 1 + 1) % 1 - 0.5;
+    let factor = 1;
+    if (Math.abs(phase) <= durationDays / (2 * period)) factor -= primaryDepth;
+    if (secondaryDepth > 0) {
+      const secondaryPhase = Math.abs((((cycle - 0.5) % 1) + 1) % 1 - 0.5);
+      if (secondaryPhase <= durationDays / (2 * period)) factor -= secondaryDepth;
+    }
+    return { ...point, flux: point.flux * factor };
+  });
+}
+
+function shuffle(values, seed = 911) {
+  const copy = [...values];
+  let state = seed >>> 0;
+  const random = () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+test("real Kepler-8 Q1 FITS: verifies confirmed-planet period and mission quality mask", () => {
+  const parsed = loadKepler8();
+  assert.equal(parsed.points.length, 1_639 - 0, "FITS parser should retain finite rows before quality filtering");
+  const result = analyzeLightCurve(parsed.points, {
+    minPeriodDays: 3.3,
+    maxPeriodDays: 3.75,
+    stellarRadiusSolar: 1.05,
+    excludeFlagged: true,
+    oversample: 5,
+    maxPeriodTrials: 3500,
+    falseAlarmTrials: 0
+  });
+
+  assert.equal(result.pointCount, 1452, "Kepler Q1 benchmark uses the published SAP_QUALITY = 0 sample");
+  assert.ok(result.rejectedQualityCount >= 1);
+  const periodErrorMinutes = Math.abs(result.periodDays - KEPLER8_PERIOD_DAYS) * 24 * 60;
+  assert.ok(result.periodDays, "the real Kepler-8 data should recover its repeated transits");
+  assert.ok(periodErrorMinutes < 5,
+    `Kepler-8 period error should be below five minutes; got ${result.periodDays} d (${periodErrorMinutes.toFixed(2)} min)`);
+  assert.ok(result.eventCount >= 7, "the Q1 time span should contain multiple observed Kepler-8 b transits");
+  assert.ok(result.depthPpm > 5000 && result.depthPpm < 15000,
+    "the recovered Kepler-8 transit should be a deep hot-Jupiter signal");
+  assert.ok(result.durationHours >= 1 && result.durationHours <= 6);
+  assert.ok(result.bestPeriodScore > 7.1);
+  assert.equal(result.eclipsingBinaryFlags.length, 0,
+    "the known planet should not trigger the basic odd/even or secondary-eclipse EB screens");
+});
+
+test("transit injection is recovered when added to real Kepler photometric noise", () => {
+  const parsed = loadKepler8();
+  const clean = analyzeLightCurve(parsed.points, {
+    minPeriodDays: 3.3,
+    maxPeriodDays: 3.75,
+    excludeFlagged: true,
+    falseAlarmTrials: 0
+  }).points;
+  const period = 2.37;
+  const injected = injectBox(clean, {
+    period,
+    epoch: clean[0].time + 0.61,
+    durationHours: 2.5,
+    primaryDepth: 0.0025
+  });
+  const result = analyzeLightCurve(injected, {
+    minPeriodDays: 2.2,
+    maxPeriodDays: 2.55,
+    excludeFlagged: true,
+    falseAlarmTrials: 0
+  });
+  assert.ok(result.periodDays, "the injected signal should be recovered from observed Kepler noise");
+  assert.ok(Math.abs(result.periodDays - period) * 24 * 60 < 3,
+    `injected period should recover within three minutes; got ${result.periodDays} d`);
+  assert.ok(result.eventCount >= 5);
+  assert.ok(result.depthPpm > 1200 && result.depthPpm < 3800);
+});
+
+test("a primary/secondary eclipsing-binary impostor fails the odd/even consistency screen", () => {
+  const parsed = loadKepler8();
+  const clean = analyzeLightCurve(parsed.points, {
+    minPeriodDays: 3.3,
+    maxPeriodDays: 3.75,
+    excludeFlagged: true,
+    falseAlarmTrials: 0
+  }).points;
+  const injected = injectBox(clean, {
+    period: 2.4,
+    epoch: clean[0].time + 0.73,
+    durationHours: 3.2,
+    primaryDepth: 0.02,
+    secondaryDepth: 0.006
+  });
+  const result = analyzeLightCurve(injected, {
+    minPeriodDays: 1.1,
+    maxPeriodDays: 1.3,
+    excludeFlagged: true,
+    falseAlarmTrials: 0
+  });
+  assert.ok(result.periodDays, "the EB control should produce a strong periodic eclipse signal");
+  assert.ok(result.eclipsingBinaryFlags.includes("ODD_EVEN_DEPTH_MISMATCH"),
+    "alternating primary and secondary eclipse depths must be flagged");
+  assert.ok(result.oddEvenDepthSigma >= 4.5);
+  assert.equal(result.candidate, false,
+    "an odd/even EB signature must block the planet-candidate screening label");
+  assert.match(result.status, /eclipsing-binary/i);
+});
+
+test("time-scrambled real Kepler data is a negative control, not a recovered planet", () => {
+  const parsed = loadKepler8();
+  const clean = analyzeLightCurve(parsed.points, {
+    minPeriodDays: 3.3,
+    maxPeriodDays: 3.75,
+    excludeFlagged: true,
+    falseAlarmTrials: 0
+  }).points;
+  const fluxes = shuffle(clean.map((point) => point.flux), 20261222);
+  const scrambled = clean.map((point, index) => ({ ...point, flux: fluxes[index] }));
+  const result = analyzeLightCurve(scrambled, {
+    minPeriodDays: 3.3,
+    maxPeriodDays: 3.75,
+    excludeFlagged: true,
+    falseAlarmTrials: 0
+  });
+  assert.equal(result.periodDays, null,
+    "time scrambling should destroy the repeating phase coherence of the known planet");
+  assert.equal(result.candidate, false);
+});
+
+test("block bootstrap preserves deterministic multi-scale null diagnostics", () => {
+  const period = 3.4, epoch = 1.7, depth = 0.025, duration = 0.14;
+  const points = [];
+  let seed = 17;
+  let correlated = 0;
+  for (let i = 0; i <= 900; i += 1) {
+    const time = i * 0.02;
+    const phase = ((time - epoch) / period + 0.5) % 1;
+    const transit = Math.abs((((phase + 0.5) % 1) + 1) % 1 - 0.5) < duration / period / 2;
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const white = (seed / 4294967295 - 0.5) * 0.0005;
+    correlated = 0.82 * correlated + white;
+    points.push({ time, flux: 1 - (transit ? depth : 0) + correlated, error: 0.0003 });
+  }
+  const options = {
+    minPeriodDays: 2.5,
+    maxPeriodDays: 4.2,
+    falseAlarmTrials: 8,
+    falseAlarmSeed: 77
+  };
+  const first = analyzeLightCurve(points, options);
+  const second = analyzeLightCurve(points, options);
+  assert.equal(first.falseAlarmMethod?.includes("Moving-block residual bootstrap"), true);
+  assert.deepEqual(first.falseAlarmBlockLengths, [6, 12, 24]);
+  assert.equal(first.falseAlarmTotalTrials, 24);
+  assert.ok(first.falseAlarmProbability >= 1 / 9 && first.falseAlarmProbability <= 1);
+  assert.equal(first.falseAlarmTrials, 8);
+  assert.equal(first.falseAlarmResolution, 1 / 9);
+  assert.equal(first.falseAlarmProbability, second.falseAlarmProbability);
+  assert.deepEqual(first.falseAlarmBlockResults, second.falseAlarmBlockResults);
+});
