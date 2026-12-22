@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseLightCurve } from "../js/parser.js";
+import { analyzeLightCurve } from "../js/analysis.js";
+
+test("parses CSV headers and sorts observations by time", () => {
+  const input = "time,relative_flux,flux_error\n2,1.01,0.001\n0,1.00,0.001\n1,0.99,0.001\n3,1.02,0.001\n4,1.00,0.001\n5,1.00,0.001\n6,1.00,0.001\n7,1.00,0.001\n8,1.00,0.001\n9,1.00,0.001\n10,1.00,0.001\n";
+  const points = parseLightCurve(input);
+  assert.equal(points.length, 11);
+  assert.equal(points[0].time, 0);
+  assert.equal(points.at(-1).time, 10);
+  assert.equal(points[0].error, 0.001);
+});
+
+test("parses whitespace-delimited data and ignores comments", () => {
+  const rows = ["# sample data", ...Array.from({ length: 12 }, (_, i) => i + " " + (1 + i / 10000))].join("\n");
+  assert.equal(parseLightCurve(rows).length, 12);
+});
+
+test("rejects files without enough valid time/flux pairs", () => {
+  assert.throws(() => parseLightCurve("time,flux\n1,1\n2,1"), /At least 10|Could not find/);
+});
+
+test("recovers a repeated synthetic transit period", () => {
+  const period = 3.2, epoch = 1.6, duration = 0.13, depth = 0.025;
+  const points = [];
+  for (let i = 0; i <= 1200; i += 1) {
+    const time = i * 0.02;
+    const phase = ((time - epoch) / period + 0.5) % 1;
+    const distance = Math.abs(phase - 0.5);
+    const dip = distance < duration / period / 2 ? depth : 0;
+    const noise = 0.00015 * Math.sin(i * 1.71) + 0.00008 * Math.cos(i * 0.39);
+    points.push({ time, flux: 1 - dip + noise });
+  }
+  const result = analyzeLightCurve(points, { minPeriodDays: 2.5, maxPeriodDays: 3.8, stellarRadiusSolar: 1 });
+  assert.ok(result.periodDays, "expected a repeated period");
+  assert.ok(Math.abs(result.periodDays - period) < 0.04, "period should be close to the injected value");
+  assert.ok(result.eventCount >= 2);
+  assert.ok(result.depthPpm > 10000 && result.depthPpm < 40000);
+  assert.ok(result.radiusEarth > 10);
+});
+
+test("does not report an orbital period from a single transit", () => {
+  const points = [];
+  for (let i = 0; i <= 400; i += 1) {
+    const time = i * 0.01;
+    const dip = Math.abs(time - 2) < 0.08 ? 0.02 : 0;
+    const noise = 0.0001 * Math.sin(i * 2.37);
+    points.push({ time, flux: 1 - dip + noise });
+  }
+  const result = analyzeLightCurve(points, { minPeriodDays: 0.4, maxPeriodDays: 1.9 });
+  assert.equal(result.periodDays, null);
+  assert.equal(result.hasRepeatedTransit, false);
+});
