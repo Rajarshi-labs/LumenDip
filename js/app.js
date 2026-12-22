@@ -441,10 +441,31 @@ async function searchNASA() {
   note.className = "mast-result-loading";
   note.textContent = "Searching MAST, the NASA Exoplanet Archive and Gaia DR3…";
   $("mast-results").appendChild(note);
-  const [mastResult, referenceResult] = await Promise.allSettled([
+  const [initialMastResult, referenceResult] = await Promise.allSettled([
     searchMastLightCurves(target, mission, searchSignal),
     searchExoplanetArchive(target, searchSignal)
   ]);
+  let mastResult = initialMastResult;
+  if (
+    mastResult.status === "rejected" &&
+    /no kepler, k2 or tess light-curve observations matched/i.test(mastResult.reason?.message || "") &&
+    referenceResult.status === "fulfilled"
+  ) {
+    const hostCatalogIds = (referenceResult.value.aliases?.hostAliases || [])
+      .map(String)
+      .filter((alias) => /^(?:KIC|TIC)\\s*\\d{5,14}$/i.test(alias))
+      .slice(0, 2);
+    for (const alias of hostCatalogIds) {
+      if (searchSignal.aborted) break;
+      const retry = await Promise.allSettled([
+        searchMastLightCurves(alias, mission, searchSignal)
+      ]);
+      if (retry[0].status === "fulfilled") {
+        mastResult = retry[0];
+        break;
+      }
+    }
+  }
   if (searchId !== state.searchId || searchSignal.aborted) return;
 
   let gaiaResult = null;
