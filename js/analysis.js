@@ -33,11 +33,11 @@ function countObservedEvents(points, period, epoch, durationFraction, noise, bas
   }
   return events;
 }
-function searchBoxLeastSquares(points, minPeriod, maxPeriod, noise) {
+function searchBoxLeastSquares(points, minPeriod, maxPeriod, noise, baseline) {
   const span = points[points.length - 1].time - points[0].time;
   if (!(maxPeriod > minPeriod) || span <= 0) return null;
   const bins = 120;
-  const trials = 420;
+  const trials = 1500;
   let best = null;
   const origin = points[0].time;
   for (let trial = 0; trial < trials; trial += 1) {
@@ -76,7 +76,7 @@ function searchBoxLeastSquares(points, minPeriod, maxPeriod, noise) {
       }
     }
   }
-  if (best) best.events = countObservedEvents(points, best.period, best.epoch, best.durationFraction, noise, upperMedian);
+  if (best) best.events = countObservedEvents(points, best.period, best.epoch, best.durationFraction, noise, baseline);
   return best;
 }
 
@@ -113,7 +113,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   const minPeriod = Math.max(Number(options.minPeriodDays) || cadenceDays * 4, cadenceDays * 2.5);
   const requestedMax = Number(options.maxPeriodDays) || Math.min(spanDays / 2, 30);
   const maxPeriod = Math.min(requestedMax, spanDays / 2);
-  const best = searchBoxLeastSquares(points, minPeriod, maxPeriod, noise);
+  const best = searchBoxLeastSquares(points, minPeriod, maxPeriod, noise, upperMedian);
 
   const minimum = quantile(points.map((p) => p.normalized), 0.02);
   const singleDipDepth = Math.max(0, 1 - minimum);
