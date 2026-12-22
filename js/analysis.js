@@ -281,7 +281,9 @@ function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}
     maxPeriodDays: options.maxPeriodDays,
     oversample: 4,
     maxPeriodTrials: 140,
-    bins: 256
+    bins: 256,
+    maxRefinementPeaks: 2,
+    refinementSteps: 8
   };
   const observed = searchBoxLeastSquares(sample, noise, baseline, searchOptions).best;
   if (!observed || observed.events < 2) return null;
