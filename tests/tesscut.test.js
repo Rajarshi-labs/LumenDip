@@ -203,7 +203,7 @@ test("TESSCut follows same-origin redirects but rejects redirects to untrusted o
   });
   await assert.rejects(
     searchTessCutSectors(120, -20),
-    /redirected the request outside the official mast.stsci.edu origin/
+    /redirected outside the trusted MAST\/STScI origins/
   );
 });
 
