@@ -138,3 +138,18 @@ test("MAST download rejects malformed product URIs before making a network reque
   await assert.rejects(downloadMastProduct({ dataURI: "https://example.invalid/file" }), /valid downloadable data URI/);
   assert.equal(requested, false);
 });
+
+
+test("NASA Exoplanet Archive requests time out and validate the JSON shape", async () => {
+  mockFetch(async () => new Promise(() => {}));
+  await assert.rejects(
+    searchExoplanetArchive("KIC 11904151", undefined, { timeoutMs: 10 }),
+    (error) => error.name === "TimeoutError"
+  );
+
+  mockFetch(async () => ({ ok: true, json: async () => ({ rows: [] }) }));
+  await assert.rejects(
+    searchExoplanetArchive("KIC 11904151"),
+    /JSON array was expected/
+  );
+});
