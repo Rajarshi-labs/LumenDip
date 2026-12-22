@@ -1,0 +1,144 @@
+import { test, expect } from "@playwright/test";
+import { Buffer } from "node:buffer";
+
+function makeFitsBuffer() {
+  const card = (key, value) => {
+    const encoded = typeof value === "string" ? "'" + value + "'" : String(value);
+    return (key.padEnd(8) + "= " + encoded.padEnd(70)).slice(0, 80);
+  };
+  const header = (cards) => {
+    const text = [...cards.map(([key, value]) => card(key, value)), "END".padEnd(80)].join("");
+    return Buffer.from(text.padEnd(Math.ceil(text.length / 2880) * 2880, " "), "ascii");
+  };
+  const primary = header([
+    ["SIMPLE", true], ["BITPIX", 8], ["NAXIS", 0], ["EXTEND", true], ["BJDREFI", 2457000]
+  ]);
+  const count = 12, rowLength = 20;
+  const extension = header([
+    ["XTENSION", "BINTABLE"], ["BITPIX", 8], ["NAXIS", 2], ["NAXIS1", rowLength],
+    ["NAXIS2", count], ["PCOUNT", 0], ["GCOUNT", 1], ["TFIELDS", 4], ["EXTNAME", "LIGHTCURVE"],
+    ["TTYPE1", "TIME"], ["TFORM1", "1D"],
+    ["TTYPE2", "PDCSAP_FLUX"], ["TFORM2", "1E"],
+    ["TTYPE3", "PDCSAP_FLUX_ERR"], ["TFORM3", "1E"],
+    ["TTYPE4", "QUALITY"], ["TFORM4", "1J"]
+  ]);
+  const data = Buffer.alloc(Math.ceil(count * rowLength / 2880) * 2880);
+  for (let row = 0; row < count; row += 1) {
+    const offset = row * rowLength;
+    data.writeDoubleBE(row * 0.02, offset);
+    data.writeFloatBE(row === 5 ? 0.98 : 1.0, offset + 8);
+    data.writeFloatBE(0.001, offset + 12);
+    data.writeInt32BE(row === 5 || row === 9 ? 1 : 0, offset + 16);
+  }
+  return Buffer.concat([primary, extension, data]);
+}
+
+test("loads the analysis workspace and its local assets", async ({ page }) => {
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  await page.goto("/");
+  await expect(page).toHaveTitle(/LumenDip.*Exoplanet Transit Analysis/);
+  await expect(page.getByRole("heading", { name: /Find the worlds/ })).toBeVisible();
+  await expect(page.locator("#workspace")).toBeVisible();
+  await expect(page.locator("#light-curve")).toBeVisible();
+  await expect(pageErrors).toEqual([]);
+});
+
+test("demo dataset runs in the worker and populates period analysis", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /LOAD SIMULATED DATA/ }).click();
+  await expect(page.locator("#point-count")).toHaveText("1,251");
+  await expect(page.locator("#period")).not.toHaveText("Not constrained");
+  await expect(page.locator("#result-detail")).toContainText(/permutation diagnostic/i, { timeout: 45_000 });
+  await expect(page.locator("#phase-curve")).toBeVisible();
+});
+
+test("manual CSV upload updates the dataset metrics", async ({ page }) => {
+  await page.goto("/");
+  const lines = ["time,relative_flux,flux_error"];
+  for (let index = 0; index < 80; index += 1) {
+    lines.push((index * 0.1).toFixed(2) + "," + (1 + (index % 7) * 0.0001).toFixed(6) + ",0.0002");
+  }
+  await page.locator("#file-input").setInputFiles({
+    name: "manual-lightcurve.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(lines.join("\n"))
+  });
+  await expect(page.locator("#dataset-name")).toHaveText("manual-lightcurve.csv");
+  await expect(page.locator("#point-count")).toHaveText("80");
+  await expect(page.locator("#status")).toContainText("Analysed 80 observations");
+});
+
+test("NASA search cross-checks a KIC and imports a quality-filtered FITS product", async ({ page }) => {
+  await page.route("https://mast.stsci.edu/api/v0/invoke", async (route) => {
+    const request = JSON.parse(new URLSearchParams(route.request().postData() || "").get("request"));
+    const data = request.service === "Mast.Caom.Filtered"
+      ? [{
+          obsid: 123456,
+          obs_collection: "Kepler",
+          obs_id: "kplr011904151",
+          target_name: "KIC 11904151",
+          t_min: 0,
+          t_max: 1,
+          dataproduct_type: "timeseries"
+        }]
+      : [{
+          productFilename: "kplr011904151_llc.fits",
+          productSubGroupDescription: "LC",
+          dataURI: "mast:TEST_LIGHTCURVE"
+        }];
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ status: "COMPLETE", data })
+    });
+  });
+  await page.route("https://mast.stsci.edu/api/v0.1/Download/file", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/fits",
+      headers: { "access-control-allow-origin": "*" },
+      body: makeFitsBuffer()
+    });
+  });
+  await page.route("https://exoplanetarchive.ipac.caltech.edu/TAP/sync?**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify([{
+        kepid: 11904151,
+        kepoi_name: "K00001.01",
+        koi_disposition: "CANDIDATE",
+        koi_period: 3.4,
+        koi_duration: 2.2,
+        koi_depth: 900,
+        koi_prad: 1.3
+      }])
+    });
+  });
+
+  await page.goto("/");
+  await page.locator("#mast-target").fill("KIC 11904151");
+  await page.locator("#mast-search").click();
+  await expect(page.locator("#archive-reference")).toBeVisible();
+  await expect(page.locator("#archive-reference")).toContainText("K00001.01");
+  await expect(page.locator("#mast-results")).toContainText("KIC 11904151");
+  await page.locator(".mast-result-button").click();
+  await expect(page.locator("#dataset-name")).toHaveText("kplr011904151_llc.fits");
+  await expect(page.locator("#point-count")).toHaveText("10");
+  await expect(page.locator("#status")).toContainText("Excluded 2 non-zero QUALITY observations");
+});
+
+test("mobile layout remains within the viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.locator("#workspace")).toBeVisible();
+  const dimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    document: document.documentElement.scrollWidth
+  }));
+  expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport + 1);
+  await expect(page.locator("#demo-button")).toBeVisible();
+});
