@@ -128,7 +128,7 @@ function makeAuxiliaryColumnsFits() {
 function makeMjdReferenceFits() {
   const primary = makeHeader([
     ["SIMPLE", true], ["BITPIX", 8], ["NAXIS", 0], ["EXTEND", true],
-    ["MJDREFI", 56999], ["MJDREFF", 0.5]
+    ["MJDREFI", 56999], ["MJDREFF", 0.5], ["TIMESYS", "UTC"]
   ]);
   const count = 12;
   const rowLength = 20;
@@ -213,7 +213,9 @@ test("honors TUNIT on the TIME column and MJDREF integer/fractional offsets", ()
   assert.equal(parsed.points.length, 12);
   assert.equal(parsed.metadata.timeReferenceKind, "MJD");
   assert.equal(parsed.metadata.timeUnit, "JD days (from MJDREF)");
-  assert.equal(parsed.metadata.timeSystem, "UNKNOWN");
+  assert.equal(parsed.metadata.timeSystem, "UTC");
+  assert.equal(parsed.metadata.timeSystemConversionRequired, true);
+  assert.match(parsed.metadata.timeSystemWarning, /not converted to TDB/);
   assert.ok(Math.abs(parsed.points[0].time - 2457000) < 1e-10);
   assert.ok(Math.abs(parsed.points[1].time - 2457001) < 1e-10);
 });
