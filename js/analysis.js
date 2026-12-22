@@ -111,6 +111,7 @@ function evaluatePeriod(points, weights, period, origin, bins, durationsHours, n
           requestedDurationHours: durationDays * 24,
           durationFraction: effectiveDurationDays / period,
           phaseBinWidth: width,
+          phaseBinCount: bins,
           depth,
           depthError,
           score: snr,
@@ -523,6 +524,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     bestDurationHours: best ? best.durationHours : null,
     requestedDurationHours: best ? best.requestedDurationHours : null,
     fittedPhaseBinWidth: best ? best.phaseBinWidth : null,
+    phaseBinCount: best ? best.phaseBinCount : null,
     durationsSearchedHours: search.durationsHours || [],
     frequencyStep: search.frequencyStep || null,
     recommendedFrequencyStep: search.recommendedFrequencyStep || null
