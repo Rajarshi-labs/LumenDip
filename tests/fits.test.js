@@ -191,6 +191,8 @@ test("applies FITS column scaling, integer nulls and TIMEZERO before converting 
   const parsed = parseFitsLightCurve(makeScaledTimeFits(), { excludeFlagged: false });
   assert.equal(parsed.points.length, 11);
   assert.equal(parsed.metadata.rejectedInvalidCount, 1);
+  assert.equal(parsed.metadata.timeReferenceKind, "BJD");
+  assert.equal(parsed.metadata.timeUnit, "BJD days");
   assert.ok(Math.abs(parsed.points[0].time - (2457000 + 40 / 86400)) < 1e-10);
   assert.ok(Math.abs(parsed.points[1].time - (2457000 + 100 / 86400)) < 1e-10);
   assert.ok(Math.abs(parsed.points[2].time - (2457000 + 220 / 86400)) < 1e-10);
@@ -209,6 +211,9 @@ test("skips unrelated text and vector columns while reading scalar photometry fi
 test("honors TUNIT on the TIME column and MJDREF integer/fractional offsets", () => {
   const parsed = parseFitsLightCurve(makeMjdReferenceFits(), { excludeFlagged: false });
   assert.equal(parsed.points.length, 12);
+  assert.equal(parsed.metadata.timeReferenceKind, "MJD");
+  assert.equal(parsed.metadata.timeUnit, "JD days (from MJDREF)");
+  assert.equal(parsed.metadata.timeSystem, "UNKNOWN");
   assert.ok(Math.abs(parsed.points[0].time - 2457000) < 1e-10);
   assert.ok(Math.abs(parsed.points[1].time - 2457001) < 1e-10);
 });
