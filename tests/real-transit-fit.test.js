@@ -38,6 +38,9 @@ test("physical limb-darkened transit fit improves the real Kepler-10 Q6 residual
 
   assert.equal(fit.periodHeldFixed, true);
   assert.equal(fit.periodDays, analysis.periodDays);
+  assert.equal(fit.converged, true, "Kepler-10 physical optimizer must converge");
+  assert.equal(fit.conditionalUncertainties, null,
+    "weak ingress/egress geometry must not be reported with misleading local covariance errors");
   assert.ok(fit.sampleCount >= 100);
   assert.ok(fit.fittedParameters.radiusRatio > 0.001 && fit.fittedParameters.radiusRatio < 0.1);
   assert.ok(fit.fittedParameters.impactParameter >= 0 && fit.fittedParameters.impactParameter < 1 + fit.fittedParameters.radiusRatio);
@@ -57,8 +60,8 @@ test("physical limb-darkened transit fit improves the real Kepler-10 Q6 residual
     converged: fit.converged,
     iterations: fit.iterations,
     residualRmsPpm: Number((fit.residualRms * 1e6).toFixed(2)),
-    weightedMse: Number(fit.objectiveWeightedMeanSquare.toFixed(6)),
-    flatBaselineMse: Number(fit.noTransitWeightedMeanSquare.toFixed(6)),
+    weightedMse: fit.objectiveWeightedMeanSquare.toExponential(4),
+    flatBaselineMse: fit.noTransitWeightedMeanSquare.toExponential(4),
     conditionalUncertainties: fit.conditionalUncertainties
   }));
   if (fit.conditionalUncertainties) {
@@ -92,6 +95,12 @@ test("physical limb-darkened transit fit improves the real Kepler-8 Q1 residuals
 
   assert.equal(fit.periodHeldFixed, true);
   assert.equal(fit.periodDays, analysis.periodDays);
+  assert.equal(fit.converged, true, "Kepler-8 physical optimizer must converge");
+  assert.ok(fit.conditionalUncertainties,
+    "the better-sampled deep transit should yield an identifiable local covariance");
+  assert.ok(Object.values(fit.conditionalUncertainties).every((value) =>
+    Number.isFinite(value) && value > 0
+  ));
   assert.ok(fit.sampleCount >= 50);
   assert.ok(fit.fittedParameters.radiusRatio > 0.01 && fit.fittedParameters.radiusRatio < 0.3);
   assert.ok(fit.fittedParameters.impactParameter >= 0 &&
