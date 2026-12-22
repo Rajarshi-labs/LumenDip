@@ -181,19 +181,35 @@ test("NASA search cross-checks a KIC and imports a quality-filtered FITS product
 test("named target search resolves NASA aliases and enriches the target from Gaia DR3", async ({ page }) => {
   await page.route("https://mast.stsci.edu/api/v0/invoke", async (route) => {
     const request = JSON.parse(new URLSearchParams(route.request().postData() || "").get("request"));
-    const data = request.service === "Mast.Caom.Filtered"
-      ? [{
-          obsid: 654321,
-          obs_collection: "Kepler",
-          obs_id: "kplr011904151",
-          target_name: "Kepler-10",
-          s_ra: 294.1769,
-          s_dec: 50.2413,
-          t_min: 120,
-          t_max: 150,
-          dataproduct_type: "timeseries"
-        }]
-      : [];
+    let data = [];
+    if (request.service === "Mast.Caom.Filtered") {
+      data = [{
+        obsid: 654321,
+        obs_collection: "Kepler",
+        obs_id: "kplr011904151",
+        target_name: "Kepler-10",
+        s_ra: 294.1769,
+        s_dec: 50.2413,
+        t_min: 120,
+        t_max: 150,
+        dataproduct_type: "timeseries"
+      }];
+    } else if (request.service === "Mast.Catalogs.GaiaDR3.Cone") {
+      expect(request.params.ra).toBeCloseTo(294.1769, 6);
+      expect(request.params.dec).toBeCloseTo(50.2413, 6);
+      expect(request.params.radius).toBeCloseTo(5 / 3600, 9);
+      data = [{
+        source_id: "1234567890123456789",
+        ra: 294.1769,
+        dec: 50.2415,
+        parallax: 8.2,
+        parallax_error: 0.2,
+        pmra: 4.5,
+        pmdec: -2.1,
+        phot_g_mean_mag: 10.4,
+        phot_variable_flag: "NOT_AVAILABLE"
+      }];
+    }
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -259,35 +275,6 @@ test("named target search resolves NASA aliases and enriches the target from Gai
     });
   });
 
-  await page.route("https://gea.esac.esa.int/tap-server/tap/sync?**", async (route) => {
-    const query = new URL(route.request().url()).searchParams.get("QUERY") || "";
-    expect(query).toMatch(/gaiadr3\.gaia_source/i);
-    expect(query).toMatch(/astrophysical_parameters/i);
-    expect(query).toMatch(/CIRCLE\('ICRS'/i);
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({
-        metadata: [
-          { name: "source_id" },
-          { name: "ra" },
-          { name: "dec" },
-          { name: "parallax" },
-          { name: "phot_g_mean_mag" },
-          { name: "bp_rp" },
-          { name: "ruwe" },
-          { name: "teff_gspphot" },
-          { name: "radius_gspphot" },
-          { name: "separation_deg" }
-        ],
-        data: [[
-          "1234567890123456789", 294.1769, 50.2413, 8.2, 10.4, 0.75, 1.04, 5700, 0.98, 0.0002
-        ]]
-      })
-    });
-  });
-
   await page.goto("/");
   await page.locator("#mast-target").fill("Kepler-10 b");
   await page.locator("#mast-search").click();
@@ -298,6 +285,8 @@ test("named target search resolves NASA aliases and enriches the target from Gai
   await expect(page.locator("#archive-reference")).toContainText("Kepler-10 b · Transit");
   await expect(page.locator("#archive-reference")).toContainText("Gaia DR3 1234567890123456789");
   await expect(page.locator("#archive-reference")).toContainText("temperature 5700 K");
+  await expect(page.locator("#archive-reference")).toContainText("parallax 8.2 mas");
+  await expect(page.locator("#archive-reference")).toContainText("PM RA 4.50 mas/yr");
   await expect(page.locator("#mast-results")).toContainText("Kepler-10");
 });
 
