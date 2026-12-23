@@ -19,3 +19,12 @@
 .reference-result:last-child{border-bottom:0}
 .reference-result strong{display:block;color:#cce8e5;font-size:11px}
 .reference-result small{display:block;color:#8398a4;font:9px var(--mono);margin-top:4px;line-height:1.7}
+
+.tesscut-status{font:9px var(--mono);color:#8ea0b6;padding:10px 2px;line-height:1.7}
+.tesscut-status[data-kind=success]{color:var(--teal)}
+.tesscut-status[data-kind=warning]{color:var(--gold)}
+.tesscut-status[data-kind=error]{color:var(--red)}
+.tesscut-sector-button,.tesscut-product-button{min-width:0}
+.tesscut-sector-button:disabled,.tesscut-product-button:disabled{opacity:.55;cursor:not-allowed}
+.tesscut-sector-button.loading,.tesscut-product-button.loading{border-color:var(--gold);opacity:.7}
+#tesscut-product-results:empty,#tesscut-sector-results:empty{display:none}
