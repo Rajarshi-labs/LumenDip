@@ -173,7 +173,7 @@ async function analyze(points, fileName, metadata = null) {
       maxPeriodDays: maxPeriod,
       excludeFlagged: $("exclude-flagged").checked,
       maxPeriodTrials: 6000,
-      maxRefinementPeaks: 12,
+      maxRefinementPeaks: 16,
       refinementSteps: 40,
       oversample: 5,
       bootstrapTrialsPerBlock: metadata?.benchmark ? 0 : 24,
