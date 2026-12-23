@@ -370,16 +370,13 @@ test("blind full-range BLS ranking suppresses high-SNR aliases with poor event c
   assert.ok(publishedPlanet.periodDays);
   assert.ok(Math.abs(publishedPlanet.periodDays - KEPLER8_PERIOD_DAYS) * 24 * 60 < 5);
   const durationDays = publishedPlanet.durationHours / 24;
-  const clean = publishedPlanet.points.map((point) => {
+  const clean = publishedPlanet.points.filter((point) => {
     const cycle = (point.time - publishedPlanet.epoch) / publishedPlanet.periodDays;
     const phase = ((cycle + 0.5) % 1 + 1) % 1 - 0.5;
-    const inPublishedTransit = Math.abs(phase) <= durationDays / publishedPlanet.periodDays / 2;
-    return {
-      ...point,
-      flux: inPublishedTransit
-        ? point.flux / Math.max(0.5, 1 - publishedPlanet.depthFraction)
-        : point.flux
-    };
+    // Exclude a padded window around each known Kepler-8 b transit so the
+    // blind injected planet—not the already-known planet—is what the full-range
+    // 1–10 day search must discover.
+    return Math.abs(phase) > durationDays * 1.5 / publishedPlanet.periodDays / 2;
   });
   const cases = [
     { period: 2.1, depthPpm: 1000, durationHours: 1.5 },
