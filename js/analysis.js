@@ -204,6 +204,34 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
 
   const maxRefinementPeaks = Math.max(1, Math.min(24, Math.floor(Number(options.maxRefinementPeaks) || 16)));
   const peakSeparationBins = Math.max(2, Math.floor(Number(options.peakSeparationBins) || 3));
+  // A true transit can have lower raw SNR than a window-function alias while
+  // still appearing in more observed cycles. Rank a bounded pool of coarse
+  // maxima by event coherence before deciding which peaks receive expensive
+  // fine-frequency refinement.
+  const coarsePeakPoolSize = Math.min(localPeaks.length, Math.max(48, maxRefinementPeaks * 8));
+  const coarsePeakPool = localPeaks.slice(0, coarsePeakPoolSize);
+  for (const peak of coarsePeakPool) {
+    const events = countObservedEvents(
+      points, peak.result.period, peak.result.epoch, peak.result.durationDays,
+      noise, baseline, peak.result.depth
+    );
+    const opportunities = countObservedTransitOpportunities(
+      points, peak.result.period, peak.result.epoch, peak.result.durationDays
+    );
+    const coverage = opportunities > 0 ? Math.min(1, events / opportunities) : 0;
+    peak.coarseEvents = events;
+    peak.coarseOpportunities = opportunities;
+    peak.coarseEventCoverage = coverage;
+    peak.coarseRankingScore = peak.result.score >= 4 && events >= 2
+      ? peak.result.score * Math.sqrt(events * coverage)
+      : 0;
+  }
+  coarsePeakPool.sort((left, right) =>
+    right.coarseRankingScore - left.coarseRankingScore ||
+    right.result.score - left.result.score
+  );
+  localPeaks.splice(0, coarsePeakPoolSize, ...coarsePeakPool);
+
   const selectedPeaks = [];
   for (const peak of localPeaks) {
     if (selectedPeaks.every((selected) => Math.abs(selected.index - peak.index) >= peakSeparationBins)) {
@@ -297,6 +325,7 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
     frequencyStep: coarseFrequencyStep,
     recommendedFrequencyStep,
     refinedPeakCount: selectedPeaks.length,
+    coarsePeakCountConsidered: coarsePeakPoolSize,
     refinementSteps,
     refinementFrequencyStep,
     refinementGridLimited,
@@ -547,6 +576,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     periodRefinementTrialCount: search.refinementTrialCount || 0,
     periodTotalTrialCount: search.totalTrialCount || search.trialCount,
     refinedPeakCount: search.refinedPeakCount || 0,
+    coarsePeakCountConsidered: search.coarsePeakCountConsidered || 0,
     periodGridLimited: search.gridLimited,
     requestedPeriodTrials: search.requestedTrials || search.trialCount,
     periodEventCoverage: best?.eventCoverage ?? null,
