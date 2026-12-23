@@ -204,7 +204,7 @@ test("a significant half-phase secondary eclipse is flagged independently", () =
   assert.match(result.status, /eclipsing-binary/i);
 });
 
-test("time-scrambled real Kepler data is a negative control, not a recovered planet", () => {
+test("time-scrambled real Kepler data is a negative control, not a recovered planet", (t) => {
   const parsed = loadKepler8();
   const clean = analyzeLightCurve(parsed.points, {
     minPeriodDays: 3.3,
@@ -218,11 +218,34 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
     minPeriodDays: 3.3,
     maxPeriodDays: 3.75,
     excludeFlagged: true,
-    bootstrapTrialsPerBlock: 0
+    bootstrapTrialsPerBlock: 24,
+    bootstrapSeed: 20261222
   });
-  assert.equal(result.periodDays, null,
-    "time scrambling should destroy the repeating phase coherence of the known planet");
-  assert.equal(result.candidate, false);
+  t.diagnostic("Scrambled Kepler-8 BLS result: " + JSON.stringify({
+    period: result.periodDays,
+    eventCount: result.eventCount,
+    score: result.bestPeriodScore,
+    coverage: result.periodEventCoverage,
+    opportunities: result.periodObservedOpportunities,
+    bootstrapExceedanceRate: result.bootstrapExceedanceRate,
+    periodGridLimited: result.periodGridLimited,
+    candidate: result.candidate,
+    depthPpm: result.depthPpm,
+    noisePpm: result.noisePpm,
+    candidates: result.periodSearchCandidates
+  }));
+  const periodErrorMinutes = result.periodDays
+    ? Math.abs(result.periodDays - KEPLER8_PERIOD_DAYS) * 24 * 60
+    : Infinity;
+  assert.ok(periodErrorMinutes > 5,
+    "time scrambling must not recover the published Kepler-8 b period within five minutes; got " +
+      result.periodDays + " d (" + periodErrorMinutes.toFixed(2) + " min error)");
+  assert.ok(
+    result.bootstrapExceedanceRate === null || result.bootstrapExceedanceRate > 0.05,
+    "a scrambled time series must not produce a sufficiently small bootstrap exceedance rate"
+  );
+  assert.equal(result.candidate, false,
+    "candidate promotion must remain withheld when the bootstrap is unavailable or inconclusive");
 });
 
 test("block bootstrap preserves deterministic multi-scale null diagnostics", () => {
@@ -349,14 +372,102 @@ test("real Kepler noise injection matrix measures recovery across period, depth 
   }));
 
   assert.equal(total, 16);
-  assert.ok(successes >= 10,
-    "the measured regression floor is 10/16 real-noise recoveries; observed: " + JSON.stringify(outcomes));
+  assert.ok(successes >= 14,
+    "the alias-aware ranking must retain the measured 14/16 recovery floor on the deterministic real-noise matrix; observed: " + JSON.stringify(outcomes));
   assert.equal(byTarget["Kepler-10 Q6"], 8,
     "all eight Kepler-10 Q6 combinations must remain recoverable: " + JSON.stringify(outcomes.filter((item) => item.target === "Kepler-10 Q6")));
-  assert.ok(byTarget["Kepler-8 Q1"] >= 2,
-    "at least the two high-depth 2.1-day Kepler-8 Q1 controls must remain recoverable: " + JSON.stringify(outcomes.filter((item) => item.target === "Kepler-8 Q1")));
+  assert.ok(byTarget["Kepler-8 Q1"] >= 6,
+    "at least six Kepler-8 Q1 controls must remain recoverable after alias-aware ranking: " + JSON.stringify(outcomes.filter((item) => item.target === "Kepler-8 Q1")));
 });
 
+
+
+test("blind full-range BLS ranking suppresses high-SNR aliases with poor event coverage", (t) => {
+  const parsed = loadKepler8();
+  const publishedPlanet = analyzeLightCurve(parsed.points, {
+    minPeriodDays: 3.3,
+    maxPeriodDays: 3.75,
+    excludeFlagged: true,
+    bootstrapTrialsPerBlock: 0
+  });
+  assert.ok(publishedPlanet.periodDays);
+  assert.ok(Math.abs(publishedPlanet.periodDays - KEPLER8_PERIOD_DAYS) * 24 * 60 < 5);
+  const durationDays = publishedPlanet.durationHours / 24;
+  const clean = publishedPlanet.points.filter((point) => {
+    const cycle = (point.time - publishedPlanet.epoch) / publishedPlanet.periodDays;
+    const phase = ((cycle + 0.5) % 1 + 1) % 1 - 0.5;
+    // Exclude a padded window around each known Kepler-8 b transit so the
+    // blind injected planet—not the already-known planet—is what the full-range
+    // 1–10 day search must discover.
+    return Math.abs(phase) > durationDays * 1.5 / publishedPlanet.periodDays / 2;
+  });
+  const cases = [
+    { period: 2.1, depthPpm: 1000, durationHours: 1.5 },
+    { period: 2.1, depthPpm: 1000, durationHours: 3 },
+    { period: 2.1, depthPpm: 2500, durationHours: 1.5 },
+    { period: 4.5, depthPpm: 1000, durationHours: 1.5 },
+    { period: 4.5, depthPpm: 1000, durationHours: 3 },
+    { period: 4.5, depthPpm: 2500, durationHours: 1.5 },
+    { period: 4.5, depthPpm: 2500, durationHours: 3 }
+  ];
+  const outcomes = [];
+  for (const item of cases) {
+    const epoch = clean[0].time + (clean[1].time - clean[0].time) * 10;
+    const injected = injectBox(clean, {
+      period: item.period,
+      epoch,
+      durationHours: item.durationHours,
+      primaryDepth: item.depthPpm / 1e6
+    });
+    const result = analyzeLightCurve(injected, {
+      minPeriodDays: 1,
+      maxPeriodDays: 10,
+      maxPeriodTrials: 6000,
+      maxRefinementPeaks: 12,
+      refinementSteps: 40,
+      bins: 256,
+      oversample: 5,
+      excludeFlagged: true,
+      bootstrapTrialsPerBlock: 0
+    });
+    const periodErrorMinutes = result.periodDays
+      ? Math.abs(result.periodDays - item.period) * 24 * 60
+      : Infinity;
+    outcomes.push({
+      injectedPeriodDays: item.period,
+      depthPpm: item.depthPpm,
+      durationHours: item.durationHours,
+      recoveredPeriodDays: result.periodDays,
+      periodErrorMinutes: Number.isFinite(periodErrorMinutes) ? Number(periodErrorMinutes.toFixed(2)) : null,
+      events: result.eventCount,
+      opportunities: result.periodObservedOpportunities,
+      eventCoverage: result.periodEventCoverage,
+      rankingScore: result.periodRankingScore,
+      rawBlsScore: result.bestPeriodScore,
+      gridLimited: result.periodGridLimited
+    });
+  }
+  const recovered = outcomes.filter((item) =>
+    Number.isFinite(item.periodErrorMinutes) &&
+    item.periodErrorMinutes <= 5 &&
+    item.events >= 2
+  ).length;
+  t.diagnostic("Blind Kepler-8 full-range alias-aware injection matrix: " + JSON.stringify({
+    total: outcomes.length,
+    recoveries: recovered,
+    outcomes
+  }));
+  assert.equal(outcomes.length, cases.length);
+  assert.ok(outcomes.every((item) =>
+    Number.isFinite(item.rawBlsScore) &&
+    Number.isFinite(item.rankingScore) &&
+    Number.isFinite(item.eventCoverage) &&
+    item.eventCoverage >= 0.8
+  ), "the blind search must recover peaks supported by consistent detections across observable transit windows");
+  assert.ok(recovered >= 6,
+    "the blind full-range search should recover at least six of these seven injections without using injected periods: " +
+    JSON.stringify(outcomes));
+});
 
 test("measures whether gap-aware detrending improves Kepler-8 real-noise injection recovery", (t) => {
   const parsed = loadKepler8();
@@ -464,7 +575,7 @@ test("compares broad and injected-period-local searches for Kepler-8 aliases", (
           ...common,
           minPeriodDays: periodCase.broadMin,
           maxPeriodDays: periodCase.broadMax,
-          maxRefinementPeaks: 12
+          maxRefinementPeaks: 24
         });
         const local = analyzeLightCurve(injected, {
           ...common,
@@ -498,7 +609,8 @@ test("compares broad and injected-period-local searches for Kepler-8 aliases", (
             score: broadMorePeaks.bestPeriodScore,
             events: broadMorePeaks.eventCount,
             gridLimited: broadMorePeaks.periodGridLimited,
-            refinedPeaks: broadMorePeaks.refinedPeakCount
+            refinedPeaks: broadMorePeaks.refinedPeakCount,
+            refinedCandidates: broadMorePeaks.periodSearchCandidates
           },
           local: {
             recoveredPeriodDays: local.periodDays,

@@ -72,6 +72,19 @@ function render() {
       "It is a target-specific regression check, not a blind discovery or planet confirmation.");
   }
   if (state.metadata?.fluxColumn) notes.push("Flux column: " + state.metadata.fluxColumn + ".");
+  if (a?.periodDays && Number.isFinite(a.periodEventCoverage)) {
+    const percent = (a.periodEventCoverage * 100).toFixed(0);
+    notes.push("Alias-aware period ranking: the selected period is consistent with " +
+      a.eventCount + " of " + a.periodObservedOpportunities +
+      " observable transit windows (" + percent + "% coverage). " +
+      "The ranking discounts peaks that explain only a minority of observable events; this is a search heuristic, not a false-alarm probability.");
+    const alternatives = (a.periodSearchCandidates || [])
+      .filter((candidate) => Math.abs(candidate.periodDays - a.periodDays) > a.periodDays * 1e-5)
+      .slice(0, 3)
+      .map((candidate) => number(candidate.periodDays, 5) + " d (" +
+        candidate.events + "/" + candidate.observedOpportunities + " events)");
+    if (alternatives.length) notes.push("Other refined period peaks: " + alternatives.join("; ") + ".");
+  }
   if (state.metadata?.tessCut) {
     notes.push("TESSCut sector " + state.metadata.tessCut.sector + " at RA " +
       number(state.metadata.tessCut.ra, 5) + "°, Dec " + number(state.metadata.tessCut.dec, 5) +
@@ -103,7 +116,15 @@ function render() {
     }
   }
   if (a?.searchWasSampled) notes.push("Period search used a uniform " + a.searchPointCount.toLocaleString() + "-point sample.");
-  if (a?.periodGridLimited) notes.push("Period grid was capped at " + a.periodTrialCount.toLocaleString() + " trials; refine the period range for more precision.");
+  if (a?.periodGridLimited) {
+    notes.push("Coarse period grid was capped at " + a.periodTrialCount.toLocaleString() +
+      " trials. " + a.refinedPeakCount + " separated peaks were refined using " +
+      a.periodRefinementSteps + " frequency steps per peak; " +
+      (a.periodRefinementGridLimited
+        ? "the local refinement also reached its 120-step ceiling, so period coverage remains incomplete."
+        : "local peak resolution met the requested duration/baseline frequency spacing, but unsampled peaks outside those refinements remain possible.") +
+      " Candidate screening stays withheld until the global coarse grid is complete.");
+  }
   if (a?.hasRepeatedTransit && (a.bootstrapExceedanceRate === null || a.bootstrapExceedanceRate === undefined)) {
     notes.push("Candidate screening withheld: the moving-block residual bootstrap was skipped or could not run; no low false-alarm rate is assumed.");
   }
@@ -151,7 +172,9 @@ async function analyze(points, fileName, metadata = null) {
       minPeriodDays: minPeriod,
       maxPeriodDays: maxPeriod,
       excludeFlagged: $("exclude-flagged").checked,
-      maxPeriodTrials: 3500,
+      maxPeriodTrials: 6000,
+      maxRefinementPeaks: 16,
+      refinementSteps: 40,
       oversample: 5,
       bootstrapTrialsPerBlock: metadata?.benchmark ? 0 : 24,
       bootstrapSeed: 20261222

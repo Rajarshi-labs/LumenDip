@@ -57,7 +57,7 @@ test("does not report an orbital period from a single transit", () => {
 });
 
 
-test("does not label a noisy flat series as a transit candidate", () => {
+test("does not label a noisy flat series as a transit candidate", (t) => {
   const points = [];
   let seed = 21;
   for (let i = 0; i <= 600; i += 1) {
@@ -66,6 +66,14 @@ test("does not label a noisy flat series as a transit candidate", () => {
     points.push({ time: i * 0.02, flux: 1 + noise });
   }
   const result = analyzeLightCurve(points, { minPeriodDays: 0.5, maxPeriodDays: 4 });
+  t.diagnostic("Noisy-flat BLS selection: " + JSON.stringify({
+    period: result.periodDays,
+    events: result.eventCount,
+    opportunities: result.periodObservedOpportunities,
+    coverage: result.periodEventCoverage,
+    rawScore: result.bestPeriodScore,
+    candidates: result.periodSearchCandidates
+  }));
   assert.equal(result.candidate, false);
   assert.equal(result.hasRepeatedTransit, false);
 });
