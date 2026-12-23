@@ -244,7 +244,7 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
     peakBest.observedTransitOpportunities = opportunities;
     peakBest.eventCoverage = eventCoverage;
     peakBest.rawScore = peakBest.score;
-    peakBest.rankingScore = peakBest.score * Math.sqrt(eventCoverage);
+    peakBest.rankingScore = peakBest.score * Math.sqrt(events * eventCoverage);
     refinedCandidates.push(peakBest);
   }
 
@@ -492,7 +492,10 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   const best = search.best;
   const shallowest = quantile(normalizedFlux, 0.02);
   const singleDipDepth = Math.max(0, baseline - shallowest);
-  const hasRepeatedTransit = Boolean(best && best.events >= 2);
+  // A sub-4σ box score is too weak to call a repeating transit, even when
+  // random noise happens to create two or more apparently dim event windows.
+  // The 7.1σ candidate threshold below remains a separate, stricter gate.
+  const hasRepeatedTransit = Boolean(best && best.events >= 2 && best.score >= 4);
   const depth = hasRepeatedTransit ? best.depth : singleDipDepth;
   const eventCount = hasRepeatedTransit ? best.events : (singleDipDepth > robustNoise * 3 ? 1 : 0);
   const snr = hasRepeatedTransit ? best.score : (depth > 0 ? depth / robustNoise : 0);
