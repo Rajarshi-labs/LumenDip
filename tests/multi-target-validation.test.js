@@ -552,7 +552,7 @@ test("compares broad and injected-period-local searches for Kepler-8 aliases", (
           ...common,
           minPeriodDays: periodCase.broadMin,
           maxPeriodDays: periodCase.broadMax,
-          maxRefinementPeaks: 12
+          maxRefinementPeaks: 24
         });
         const local = analyzeLightCurve(injected, {
           ...common,
@@ -586,7 +586,8 @@ test("compares broad and injected-period-local searches for Kepler-8 aliases", (
             score: broadMorePeaks.bestPeriodScore,
             events: broadMorePeaks.eventCount,
             gridLimited: broadMorePeaks.periodGridLimited,
-            refinedPeaks: broadMorePeaks.refinedPeakCount
+            refinedPeaks: broadMorePeaks.refinedPeakCount,
+            refinedCandidates: broadMorePeaks.periodSearchCandidates
           },
           local: {
             recoveredPeriodDays: local.periodDays,
