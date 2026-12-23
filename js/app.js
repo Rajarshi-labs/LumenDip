@@ -1,16 +1,19 @@
 import { parseLightCurve } from "./parser.js";
 import { MAX_IMPORT_BYTES } from "./limits.js";
-import { parseFitsLightCurve } from "./fits.js";
+import { parseFitsLightCurve, parseTessCutLightCurve } from "./fits.js";
 import { AnalysisWorkerClient } from "./analysis-client.js";
 import { foldLightCurve } from "./analysis.js";
 import { drawLightCurve, drawPhaseCurve } from "./chart.js";
 import { searchMastLightCurves, getMastLightCurveProducts, downloadMastProduct, searchExoplanetArchive } from "./mast.js";
 import { searchGaiaDR3 } from "./catalogs.js";
+import { searchTessCutSectors, downloadTessCutCutout } from "./tesscut.js";
 
 const $ = (id) => document.getElementById(id);
 const state = {
   points: [], analysis: null, mode: "normalized", fileName: "No dataset loaded",
-  metadata: null, analysisId: 0, loadId: 0, searchId: 0, mastAbort: null, importAbort: null
+  metadata: null, analysisId: 0, loadId: 0, searchId: 0,
+  mastAbort: null, importAbort: null, tessAbort: null, tessRequestId: 0,
+  mastCoordinates: null, tessSectors: [], tessProducts: []
 };
 const number = (value, digits = 2) => Number.isFinite(value) ? value.toFixed(digits) : "—";
 function setStatus(message, kind = "info") {
@@ -31,6 +34,16 @@ function beginDatasetLoad(reason = "Superseded by a newer dataset request.") {
   state.mastAbort = null;
   state.importAbort?.abort();
   state.importAbort = null;
+  state.tessRequestId += 1;
+  state.tessAbort?.abort();
+  state.tessAbort = null;
+  state.tessProducts = [];
+  $("tesscut-search").disabled = false;
+  $("tesscut-sector-results").querySelectorAll("button").forEach((button) => {
+    button.disabled = false;
+    button.classList.remove("loading");
+  });
+  $("tesscut-product-results").replaceChildren();
   return state.loadId;
 }
 
@@ -59,6 +72,20 @@ function render() {
       "It is a target-specific regression check, not a blind discovery or planet confirmation.");
   }
   if (state.metadata?.fluxColumn) notes.push("Flux column: " + state.metadata.fluxColumn + ".");
+  if (state.metadata?.tessCut) {
+    notes.push("TESSCut sector " + state.metadata.tessCut.sector + " at RA " +
+      number(state.metadata.tessCut.ra, 5) + "°, Dec " + number(state.metadata.tessCut.dec, 5) +
+      "° (" + state.metadata.tessCut.size + "×" + state.metadata.tessCut.size + " px cutout).");
+  }
+  if (state.metadata?.apertureMethod) {
+    notes.push("Source aperture: " + state.metadata.apertureMethod + " (" +
+      state.metadata.aperturePixelCount + " pixels).");
+  }
+  if (state.metadata?.backgroundMethod) {
+    notes.push("Background: " + state.metadata.backgroundMethod + " (" +
+      (state.metadata.backgroundPixelCount ?? 0) + " pixels).");
+  }
+  if (state.metadata?.wcsNote) notes.push(state.metadata.wcsNote);
   if (state.metadata?.timeUnit) notes.push("Time reference: " + state.metadata.timeUnit + ".");
   if (state.metadata?.timeSystem && state.metadata.timeSystem !== "UNKNOWN") {
     notes.push("Declared time system: " + state.metadata.timeSystem + ".");
@@ -259,6 +286,238 @@ async function loadKepler8Benchmark() {
     referencePeriodDays: 3.522498429
   });
 }
+
+function setTessCutStatus(message, kind = "info") {
+  const node = $("tesscut-status");
+  node.textContent = message;
+  node.dataset.kind = kind;
+}
+
+function renderTessCutSectors(sectors) {
+  const container = $("tesscut-sector-results");
+  container.replaceChildren();
+  const grouped = new Map();
+  for (const item of sectors) {
+    const group = grouped.get(item.sector) || {
+      sector: item.sector,
+      sectorName: item.sectorName,
+      detectors: new Set()
+    };
+    group.detectors.add("Camera " + item.camera + " / CCD " + item.ccd);
+    grouped.set(item.sector, group);
+  }
+  const values = [...grouped.values()].sort((a, b) => a.sector - b.sector);
+  const heading = document.createElement("div");
+  heading.className = "mast-result-note";
+  heading.textContent = values.length + " TESS sector" + (values.length === 1 ? "" : "s") +
+    " found across " + sectors.length + " camera/CCD coverage entries. Choose a sector to download its pixel cutout.";
+  container.appendChild(heading);
+
+  for (const item of values) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "mast-result-button tesscut-sector-button";
+    const title = document.createElement("strong");
+    title.textContent = item.sectorName;
+    const detail = document.createElement("small");
+    detail.textContent = [...item.detectors].join(" · ");
+    button.append(title, detail);
+    button.addEventListener("click", () => downloadTessCutSector(item.sector, button));
+    container.appendChild(button);
+  }
+}
+
+function renderTessCutProducts(products, sector) {
+  const container = $("tesscut-product-results");
+  container.replaceChildren();
+  const heading = document.createElement("div");
+  heading.className = "mast-result-note";
+  const usableCount = products.filter((item) => item.parsed).length;
+  heading.textContent = products.length + " FITS cutout product" + (products.length === 1 ? "" : "s") +
+    " returned for Sector " + sector + "; " + usableCount + " passed local photometry parsing. Choose one product to analyze.";
+  container.appendChild(heading);
+
+  products.forEach((product, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "mast-result-button tesscut-product-button";
+    button.disabled = !product.parsed;
+    const title = document.createElement("strong");
+    title.textContent = product.fileName;
+    const detail = document.createElement("small");
+    detail.textContent = product.parsed
+      ? product.parsed.points.length.toLocaleString() + " cadences · " +
+        product.parsed.metadata.cutoutWidth + "×" + product.parsed.metadata.cutoutHeight +
+        " px · " + product.parsed.metadata.apertureMethod + " · " +
+        product.parsed.metadata.aperturePixelCount + " source pixels · " +
+        product.parsed.metadata.backgroundPixelCount + " background pixels"
+      : "Could not parse: " + product.error;
+    button.append(title, detail);
+    if (product.parsed) {
+      button.addEventListener("click", () => chooseTessCutProduct(index, button));
+    }
+    container.appendChild(button);
+  });
+}
+
+async function searchTessCut() {
+  const ra = Number($("tesscut-ra").value);
+  const dec = Number($("tesscut-dec").value);
+  if (!Number.isFinite(ra) || !Number.isFinite(dec)) {
+    setTessCutStatus("Enter numeric right ascension and declination in degrees.", "error");
+    return;
+  }
+
+  state.tessRequestId += 1;
+  const requestId = state.tessRequestId;
+  state.tessAbort?.abort();
+  const controller = new AbortController();
+  state.tessAbort = controller;
+  state.tessSectors = [];
+  state.tessProducts = [];
+  $("tesscut-search").disabled = true;
+  $("tesscut-sector-results").replaceChildren();
+  $("tesscut-product-results").replaceChildren();
+  setTessCutStatus("Searching the public MAST TESSCut sector index…");
+
+  try {
+    const sectors = await searchTessCutSectors(ra, dec, controller.signal, { timeoutMs: 30_000 });
+    if (requestId !== state.tessRequestId || controller.signal.aborted) return;
+    state.tessSectors = sectors;
+    if (!sectors.length) {
+      const note = document.createElement("div");
+      note.className = "mast-result-note";
+      note.textContent = "MAST reports no TESS observing sectors at these coordinates.";
+      $("tesscut-sector-results").appendChild(note);
+      setTessCutStatus("No TESS sectors found for these coordinates.", "warning");
+    } else {
+      renderTessCutSectors(sectors);
+      setTessCutStatus("Found " + new Set(sectors.map((item) => item.sector)).size +
+        " TESS sectors. Choose one to request a pixel cutout.", "success");
+    }
+  } catch (error) {
+    if (requestId === state.tessRequestId && error.name !== "AbortError") {
+      setTessCutStatus(error.message || "TESSCut sector search failed.", "error");
+    }
+  } finally {
+    if (requestId === state.tessRequestId) {
+      $("tesscut-search").disabled = false;
+      if (state.tessAbort === controller) state.tessAbort = null;
+    }
+  }
+}
+
+async function downloadTessCutSector(sector, button) {
+  const ra = Number($("tesscut-ra").value);
+  const dec = Number($("tesscut-dec").value);
+  const size = Number($("tesscut-size").value);
+  const radius = Number($("tesscut-aperture-radius").value);
+  const backgroundMode = $("tesscut-background-mode").value;
+
+  if (!Number.isFinite(ra) || !Number.isFinite(dec)) {
+    setTessCutStatus("Enter valid coordinates before downloading a cutout.", "error");
+    return;
+  }
+  if (!Number.isFinite(radius) || radius < 0.5 || radius > 5) {
+    setTessCutStatus("Source aperture radius must be between 0.5 and 5 pixels.", "error");
+    return;
+  }
+
+  state.tessRequestId += 1;
+  const requestId = state.tessRequestId;
+  state.tessAbort?.abort();
+  const controller = new AbortController();
+  state.tessAbort = controller;
+  state.tessProducts = [];
+  const buttons = $("tesscut-sector-results").querySelectorAll("button");
+  buttons.forEach((item) => { item.disabled = true; });
+  button.classList.add("loading");
+  $("tesscut-product-results").replaceChildren();
+  setTessCutStatus("Downloading the Sector " + sector + " pixel cutout ZIP from MAST…");
+
+  try {
+    const cutout = await downloadTessCutCutout(ra, dec, sector, controller.signal, {
+      size,
+      timeoutMs: 90_000,
+      maxBytes: MAX_IMPORT_BYTES
+    });
+    if (requestId !== state.tessRequestId || controller.signal.aborted) return;
+
+    const products = cutout.files.map((file) => {
+      try {
+        const parsed = parseTessCutLightCurve(file.buffer, {
+          targetCoordinates: { ra: cutout.ra, dec: cutout.dec },
+          apertureMode: "wcs",
+          apertureRadiusPixels: radius,
+          backgroundMode,
+          excludeFlagged: false,
+          fileName: file.name
+        });
+        parsed.metadata.tessCut = {
+          ra: cutout.ra,
+          dec: cutout.dec,
+          sector: cutout.sector,
+          size: cutout.size
+        };
+        parsed.metadata.archive = "MAST TESSCut";
+        parsed.metadata.target = parsed.metadata.object;
+        return { fileName: file.name, parsed, error: null };
+      } catch (error) {
+        return { fileName: file.name, parsed: null, error: error.message || "Unknown FITS parsing error." };
+      }
+    });
+
+    if (requestId !== state.tessRequestId || controller.signal.aborted) return;
+    state.tessProducts = products;
+    renderTessCutProducts(products, sector);
+    const usableCount = products.filter((item) => item.parsed).length;
+    if (!usableCount) {
+      setTessCutStatus("The archive returned " + products.length +
+        " FITS file(s), but none could be converted into a usable light curve. Check the cutout size, target coordinates and background settings.", "error");
+    } else {
+      setTessCutStatus(usableCount + " FITS product(s) parsed locally. Choose the camera/CCD product you want to analyze.", "success");
+    }
+  } catch (error) {
+    if (requestId === state.tessRequestId && error.name !== "AbortError") {
+      setTessCutStatus(error.message || "Could not download the TESSCut FITS archive.", "error");
+    }
+  } finally {
+    if (requestId === state.tessRequestId) {
+      buttons.forEach((item) => { item.disabled = false; });
+      button.classList.remove("loading");
+      if (state.tessAbort === controller) state.tessAbort = null;
+    }
+  }
+}
+
+async function chooseTessCutProduct(index, button) {
+  const product = state.tessProducts[index];
+  if (!product?.parsed) return;
+  const loadId = beginDatasetLoad("Superseded by another dataset request.");
+  const buttons = $("tesscut-product-results").querySelectorAll("button");
+  buttons.forEach((item) => { item.disabled = true; });
+  button.classList.add("loading");
+  setStatus("Running transit search on the selected TESS pixel cutout…");
+  setTessCutStatus("Analyzing " + product.fileName + " in the local worker…");
+  try {
+    await analyze(
+      product.parsed.points,
+      "TESS Sector " + product.parsed.metadata.sector + " · " + product.fileName,
+      product.parsed.metadata
+    );
+    if (loadId === state.loadId) {
+      setTessCutStatus("Loaded " + product.fileName + " into the analysis workspace.", "success");
+    }
+  } catch (error) {
+    if (loadId === state.loadId && error.name !== "AbortError") {
+      setTessCutStatus(error.message || "TESSCut analysis failed.", "error");
+    }
+  } finally {
+    buttons.forEach((item) => { item.disabled = false; });
+    button.classList.remove("loading");
+  }
+}
+
 function renderMastResults(observations) {
   const container = $("mast-results");
   container.replaceChildren();
@@ -437,6 +696,9 @@ async function searchNASA() {
   state.mastAbort = new AbortController();
   const searchSignal = state.mastAbort.signal;
   $("mast-results").replaceChildren();
+  state.mastCoordinates = null;
+  $("tesscut-use-mast-coordinates").disabled = true;
+  $("tesscut-coordinate-source").textContent = "Enter coordinates manually or use a coordinate match from this MAST search.";
   $("archive-reference").hidden = true;
   const mission = $("mast-mission").value;
   const note = document.createElement("div");
@@ -483,6 +745,14 @@ async function searchNASA() {
         Number.isFinite(Number(ra)) && Number.isFinite(Number(dec));
     });
     if (coordinateObservation) {
+      state.mastCoordinates = {
+        ra: Number(coordinateObservation.s_ra),
+        dec: Number(coordinateObservation.s_dec),
+        target: coordinateObservation.target_name || target
+      };
+      $("tesscut-use-mast-coordinates").disabled = false;
+      $("tesscut-coordinate-source").textContent =
+        "Coordinates available from " + state.mastCoordinates.target + ". Use them to search TESS pixel coverage.";
       const settled = await Promise.allSettled([
         searchGaiaDR3(
           coordinateObservation.s_ra,
@@ -525,6 +795,19 @@ function wire() {
   $("kepler8-benchmark-button").addEventListener("click", loadKepler8Benchmark);
   $("mast-search").addEventListener("click", searchNASA);
   $("mast-target").addEventListener("keydown", (event) => { if (event.key === "Enter") searchNASA(); });
+  $("tesscut-use-mast-coordinates").addEventListener("click", () => {
+    if (!state.mastCoordinates) return;
+    $("tesscut-ra").value = state.mastCoordinates.ra.toFixed(6);
+    $("tesscut-dec").value = state.mastCoordinates.dec.toFixed(6);
+    $("tesscut-coordinate-source").textContent =
+      "Using MAST coordinates for " + state.mastCoordinates.target +
+      " (RA " + state.mastCoordinates.ra.toFixed(6) + "°, Dec " +
+      state.mastCoordinates.dec.toFixed(6) + "°).";
+    setTessCutStatus("MAST coordinates copied. Search for TESS sectors when ready.", "success");
+  });
+  $("tesscut-search").addEventListener("click", searchTessCut);
+  $("tesscut-ra").addEventListener("keydown", (event) => { if (event.key === "Enter") searchTessCut(); });
+  $("tesscut-dec").addEventListener("keydown", (event) => { if (event.key === "Enter") searchTessCut(); });
   $("mode-raw").addEventListener("click", () => { state.mode = "raw"; render(); });
   $("mode-normalized").addEventListener("click", () => { state.mode = "normalized"; render(); });
   $("exclude-flagged").addEventListener("change", () => {
