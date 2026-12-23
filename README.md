@@ -34,7 +34,7 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 - MAST and Exoplanet Archive requests have a 30-second default timeout, support cancellation and reject malformed payloads. MAST FITS downloads enforce the 100 MB limit while streaming the response.
 - Includes reproducible real-observation regression benchmarks for Kepler-10 b and Kepler-8 b using public Kepler Q6 and Q1 PDCSAP FITS products.
 
-- Supports a browser-side MAST TESSCut backend: anonymous sector discovery, bounded cutout ZIP downloads, ZIP integrity checks and FITS pixel photometry. Source apertures are centred on the requested sky coordinate using the FITS TAN WCS when the APERTURE image represents the available cutout pixels; explicitly target-specific sparse APERTURE masks remain supported. Per-cadence median background subtraction uses off-aperture pixels and propagates both source and background uncertainty. An optional FLUX_BKG/FLUX_BKG_ERR background mode is available when those columns exist. QUALITY flags and BJD/TDB provenance are retained. This backend is not connected to the visible workspace controls yet.
+- Provides an end-to-end TESSCut pixel-photometry workflow in the visible workspace: enter coordinates or copy them from a MAST result, discover observed sectors, choose a cutout size, select a returned FITS product, and send its locally parsed cadence series into the existing analysis worker. Source apertures are centred on the requested sky coordinate using the FITS TAN WCS; per-cadence local median background subtraction propagates source and background uncertainty, with an optional FLUX_BKG/FLUX_BKG_ERR model when available. QUALITY flags and BJD/TDB provenance are retained.
 
 
 ### Live TESSCut integration check
