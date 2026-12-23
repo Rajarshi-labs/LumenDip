@@ -38,6 +38,12 @@ function beginDatasetLoad(reason = "Superseded by a newer dataset request.") {
   state.tessAbort?.abort();
   state.tessAbort = null;
   state.tessProducts = [];
+  $("tesscut-search").disabled = false;
+  $("tesscut-sector-results").querySelectorAll("button").forEach((button) => {
+    button.disabled = false;
+    button.classList.remove("loading");
+  });
+  $("tesscut-product-results").replaceChildren();
   return state.loadId;
 }
 
