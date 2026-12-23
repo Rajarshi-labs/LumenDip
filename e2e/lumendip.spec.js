@@ -474,7 +474,7 @@ test("TESSCut workspace finds sectors, downloads a pixel FITS and hands its ligh
   await expect(page.locator("#dataset-name")).toContainText("TESS Sector 1");
   await expect(page.locator("#point-count")).toHaveText("40", { timeout: 15_000 });
   await expect(page.locator("#status")).toContainText("Analysed 40 usable observations");
-  await expect(page.locator("#result-detail")).toContainText("TESSCut: sector 1");
+  await expect(page.locator("#result-detail")).toContainText("TESSCut sector 1");
   await expect(page.locator("#result-detail")).toContainText("Source aperture: WCS-centred circular aperture");
   await expect(page.locator("#result-detail")).toContainText("Background: per-cadence median of off-aperture pixels");
   await expect(page.locator("#tesscut-status")).toContainText("Loaded");
