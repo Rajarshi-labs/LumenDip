@@ -212,7 +212,20 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
     }
   }
 
-  const refinementSteps = Math.max(8, Math.min(120, Math.floor(Number(options.refinementSteps) || 40)));
+  const configuredRefinementSteps = Math.max(8, Math.min(120, Math.floor(Number(options.refinementSteps) || 40)));
+  // Adapt local refinement density to the coarse spacing and the requested
+  // duration/baseline frequency resolution. The global grid remains marked
+  // limited if the coarse scan was capped; local refinement cannot certify
+  // peaks that the coarse scan never sampled.
+  const requiredRefinementSteps = Number.isFinite(recommendedFrequencyStep) && recommendedFrequencyStep > 0
+    ? Math.ceil(2 * coarseFrequencyStep / recommendedFrequencyStep)
+    : configuredRefinementSteps;
+  const refinementSteps = Math.max(
+    configuredRefinementSteps,
+    Math.min(120, Math.max(8, requiredRefinementSteps))
+  );
+  const refinementFrequencyStep = 2 * coarseFrequencyStep / refinementSteps;
+  const refinementGridLimited = refinementFrequencyStep > recommendedFrequencyStep * (1 + 1e-12);
   const refinedCandidates = [];
   let refinementTrialCount = 0;
   for (const peak of selectedPeaks) {
@@ -284,7 +297,10 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
     frequencyStep: coarseFrequencyStep,
     recommendedFrequencyStep,
     refinedPeakCount: selectedPeaks.length,
-    rankingMethod: "BLS SNR weighted by square root of observed event coverage",
+    refinementSteps,
+    refinementFrequencyStep,
+    refinementGridLimited,
+    rankingMethod: "BLS SNR × sqrt(detected events × observed event coverage)",
     candidates: candidateSummaries
   };
 }
@@ -537,6 +553,9 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     periodObservedOpportunities: best?.observedTransitOpportunities ?? 0,
     periodRankingScore: best?.rankingScore ?? null,
     periodRankingMethod: search.rankingMethod || "raw BLS SNR",
+    periodRefinementSteps: search.refinementSteps || 0,
+    periodRefinementFrequencyStep: search.refinementFrequencyStep ?? null,
+    periodRefinementGridLimited: Boolean(search.refinementGridLimited),
     periodSearchCandidates: search.candidates || [],
     spanDays,
     cadenceDays,
