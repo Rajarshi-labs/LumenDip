@@ -365,12 +365,12 @@ test("real Kepler noise injection matrix measures recovery across period, depth 
   }));
 
   assert.equal(total, 16);
-  assert.ok(successes >= 12,
-    "the alias-aware ranking must retain the measured 12/16 recovery floor on the deterministic real-noise matrix; observed: " + JSON.stringify(outcomes));
+  assert.ok(successes >= 14,
+    "the alias-aware ranking must retain the measured 14/16 recovery floor on the deterministic real-noise matrix; observed: " + JSON.stringify(outcomes));
   assert.equal(byTarget["Kepler-10 Q6"], 8,
     "all eight Kepler-10 Q6 combinations must remain recoverable: " + JSON.stringify(outcomes.filter((item) => item.target === "Kepler-10 Q6")));
-  assert.ok(byTarget["Kepler-8 Q1"] >= 4,
-    "at least four Kepler-8 Q1 controls must remain recoverable after alias-aware ranking: " + JSON.stringify(outcomes.filter((item) => item.target === "Kepler-8 Q1")));
+  assert.ok(byTarget["Kepler-8 Q1"] >= 6,
+    "at least six Kepler-8 Q1 controls must remain recoverable after alias-aware ranking: " + JSON.stringify(outcomes.filter((item) => item.target === "Kepler-8 Q1")));
 });
 
 
