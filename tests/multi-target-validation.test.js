@@ -204,7 +204,7 @@ test("a significant half-phase secondary eclipse is flagged independently", () =
   assert.match(result.status, /eclipsing-binary/i);
 });
 
-test("time-scrambled real Kepler data is a negative control, not a recovered planet", () => {
+test("time-scrambled real Kepler data is a negative control, not a recovered planet", (t) => {
   const parsed = loadKepler8();
   const clean = analyzeLightCurve(parsed.points, {
     minPeriodDays: 3.3,
@@ -215,11 +215,21 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
   const fluxes = shuffle(clean.map((point) => point.flux), 20261222);
   const scrambled = clean.map((point, index) => ({ ...point, flux: fluxes[index] }));
   const result = analyzeLightCurve(scrambled, {
-    minPeriodDays: 3.3,
-    maxPeriodDays: 3.75,
+    minPeriodDays: 1,
+    maxPeriodDays: 10,
     excludeFlagged: true,
     bootstrapTrialsPerBlock: 0
   });
+  t.diagnostic("Scrambled Kepler-8 BLS result: " + JSON.stringify({
+    period: result.periodDays,
+    eventCount: result.eventCount,
+    score: result.bestPeriodScore,
+    coverage: result.periodEventCoverage,
+    opportunities: result.periodObservedOpportunities,
+    depthPpm: result.depthPpm,
+    noisePpm: result.noisePpm,
+    candidates: result.periodSearchCandidates
+  }));
   assert.equal(result.periodDays, null,
     "time scrambling should destroy the repeating phase coherence of the known planet");
   assert.equal(result.candidate, false);
