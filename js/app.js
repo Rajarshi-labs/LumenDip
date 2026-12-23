@@ -72,6 +72,19 @@ function render() {
       "It is a target-specific regression check, not a blind discovery or planet confirmation.");
   }
   if (state.metadata?.fluxColumn) notes.push("Flux column: " + state.metadata.fluxColumn + ".");
+  if (a?.periodDays && Number.isFinite(a.periodEventCoverage)) {
+    const percent = (a.periodEventCoverage * 100).toFixed(0);
+    notes.push("Alias-aware period ranking: the selected period is consistent with " +
+      a.eventCount + " of " + a.periodObservedOpportunities +
+      " observable transit windows (" + percent + "% coverage). " +
+      "The ranking discounts peaks that explain only a minority of observable events; this is a search heuristic, not a false-alarm probability.");
+    const alternatives = (a.periodSearchCandidates || [])
+      .filter((candidate) => Math.abs(candidate.periodDays - a.periodDays) > a.periodDays * 1e-5)
+      .slice(0, 3)
+      .map((candidate) => number(candidate.periodDays, 5) + " d (" +
+        candidate.events + "/" + candidate.observedOpportunities + " events)");
+    if (alternatives.length) notes.push("Other refined period peaks: " + alternatives.join("; ") + ".");
+  }
   if (state.metadata?.tessCut) {
     notes.push("TESSCut sector " + state.metadata.tessCut.sector + " at RA " +
       number(state.metadata.tessCut.ra, 5) + "°, Dec " + number(state.metadata.tessCut.dec, 5) +
@@ -151,7 +164,9 @@ async function analyze(points, fileName, metadata = null) {
       minPeriodDays: minPeriod,
       maxPeriodDays: maxPeriod,
       excludeFlagged: $("exclude-flagged").checked,
-      maxPeriodTrials: 3500,
+      maxPeriodTrials: 6000,
+      maxRefinementPeaks: 12,
+      refinementSteps: 40,
       oversample: 5,
       bootstrapTrialsPerBlock: metadata?.benchmark ? 0 : 24,
       bootstrapSeed: 20261222
