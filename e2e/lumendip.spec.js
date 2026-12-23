@@ -33,6 +33,121 @@ function makeFitsBuffer() {
   return Buffer.concat([primary, extension, data]);
 }
 
+
+function makeTessCutFitsBuffer() {
+  const card = (key, value) => {
+    const encoded = typeof value === "string" ? "'" + value + "'" : String(value);
+    return (key.padEnd(8) + "= " + encoded.padEnd(70)).slice(0, 80);
+  };
+  const header = (cards) => {
+    const raw = [...cards.map(([key, value]) => card(key, value)), "END".padEnd(80)].join("");
+    return Buffer.from(raw.padEnd(Math.ceil(raw.length / 2880) * 2880, " "), "ascii");
+  };
+  const count = 40;
+  const width = 5;
+  const height = 5;
+  const pixels = width * height;
+  const rowBytes = 8 + pixels * 4 + pixels * 4 + 4;
+  const primary = header([
+    ["SIMPLE", true], ["BITPIX", 8], ["NAXIS", 0], ["EXTEND", true],
+    ["TELESCOP", "TESS"], ["OBJECT", "TIC 123456"], ["SECTOR", 1],
+    ["BJDREFI", 2457000], ["TIMESYS", "TDB"]
+  ]);
+  const tableHeader = header([
+    ["XTENSION", "BINTABLE"], ["BITPIX", 8], ["NAXIS", 2],
+    ["NAXIS1", rowBytes], ["NAXIS2", count], ["PCOUNT", 0], ["GCOUNT", 1],
+    ["TFIELDS", 4], ["EXTNAME", "PIXELS"],
+    ["TTYPE1", "TIME"], ["TFORM1", "1D"], ["TUNIT1", "d"],
+    ["TTYPE2", "FLUX"], ["TFORM2", pixels + "E"], ["TDIM2", "(" + width + "," + height + ")"],
+    ["TTYPE3", "FLUX_ERR"], ["TFORM3", pixels + "E"], ["TDIM3", "(" + width + "," + height + ")"],
+    ["TTYPE4", "QUALITY"], ["TFORM4", "1J"]
+  ]);
+  const table = Buffer.alloc(count * rowBytes);
+  for (let row = 0; row < count; row += 1) {
+    const offset = row * rowBytes;
+    table.writeDoubleBE(row * 0.02, offset);
+    let fluxOffset = offset + 8;
+    for (let pixel = 0; pixel < pixels; pixel += 1) {
+      const value = pixel === 12 ? 100 - (row % 20 >= 8 && row % 20 <= 10 ? 5 : 0) : 10;
+      table.writeFloatBE(value, fluxOffset);
+      fluxOffset += 4;
+    }
+    let errorOffset = offset + 8 + pixels * 4;
+    for (let pixel = 0; pixel < pixels; pixel += 1) {
+      table.writeFloatBE(pixel === 12 ? 2 : 1, errorOffset);
+      errorOffset += 4;
+    }
+    table.writeInt32BE(0, offset + rowBytes - 4);
+  }
+  const apertureHeader = header([
+    ["XTENSION", "IMAGE"], ["BITPIX", 32], ["NAXIS", 2],
+    ["NAXIS1", width], ["NAXIS2", height], ["PCOUNT", 0], ["GCOUNT", 1],
+    ["EXTNAME", "APERTURE"],
+    ["CTYPE1", "RA---TAN"], ["CTYPE2", "DEC--TAN"],
+    ["CUNIT1", "deg"], ["CUNIT2", "deg"],
+    ["CRVAL1", 120], ["CRVAL2", -20],
+    ["CRPIX1", 3], ["CRPIX2", 3],
+    ["CD1_1", -0.0055555556], ["CD1_2", 0],
+    ["CD2_1", 0], ["CD2_2", 0.0055555556]
+  ]);
+  const apertureData = Buffer.alloc(pixels * 4);
+  for (let pixel = 0; pixel < pixels; pixel += 1) apertureData.writeInt32BE(1, pixel * 4);
+  const pad = (buffer) => {
+    const output = Buffer.alloc(Math.ceil(buffer.length / 2880) * 2880);
+    buffer.copy(output);
+    return output;
+  };
+  return Buffer.concat([primary, tableHeader, pad(table), apertureHeader, pad(apertureData)]);
+}
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function makeZipBuffer(fileName, payload) {
+  const name = Buffer.from(fileName, "utf8");
+  const raw = Buffer.from(payload);
+  const checksum = crc32(raw);
+  const local = Buffer.alloc(30 + name.length);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(0x0800, 6);
+  local.writeUInt16LE(0, 8);
+  local.writeUInt32LE(checksum, 14);
+  local.writeUInt32LE(raw.length, 18);
+  local.writeUInt32LE(raw.length, 22);
+  local.writeUInt16LE(name.length, 26);
+  name.copy(local, 30);
+
+  const central = Buffer.alloc(46 + name.length);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4);
+  central.writeUInt16LE(20, 6);
+  central.writeUInt16LE(0x0800, 8);
+  central.writeUInt16LE(0, 10);
+  central.writeUInt32LE(checksum, 16);
+  central.writeUInt32LE(raw.length, 20);
+  central.writeUInt32LE(raw.length, 24);
+  central.writeUInt16LE(name.length, 28);
+  name.copy(central, 46);
+
+  const centralOffset = local.length + raw.length;
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(central.length, 12);
+  eocd.writeUInt32LE(centralOffset, 16);
+  return Buffer.concat([local, raw, central, eocd]);
+}
+
 test("loads the analysis workspace and its local assets", async ({ page }) => {
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -179,6 +294,10 @@ test("NASA search cross-checks a KIC and imports a quality-filtered FITS product
   await expect(page.locator("#archive-reference")).toBeVisible();
   await expect(page.locator("#archive-reference")).toContainText("K00001.01");
   await expect(page.locator("#mast-results")).toContainText("KIC 11904151");
+  await expect(page.locator("#tesscut-use-mast-coordinates")).toBeEnabled();
+  await page.locator("#tesscut-use-mast-coordinates").click();
+  await expect(page.locator("#tesscut-ra")).toHaveValue("294.176900");
+  await expect(page.locator("#tesscut-dec")).toHaveValue("50.241300");
   await page.locator(".mast-result-button").click();
   await expect(page.locator("#dataset-name")).toHaveText("kplr011904151_llc.fits");
   await expect(page.locator("#point-count")).toHaveText("10");
@@ -299,6 +418,66 @@ test("named target search resolves NASA aliases and enriches the target from Gai
   await expect(page.locator("#archive-reference")).toContainText("parallax 8.200 mas");
   await expect(page.locator("#archive-reference")).toContainText("PM RA 4.50 mas/yr");
   await expect(page.locator("#mast-results")).toContainText("Kepler-10");
+});
+
+
+test("TESSCut workspace finds sectors, downloads a pixel FITS and hands its light curve to analysis", async ({ page }) => {
+  const fits = makeTessCutFitsBuffer();
+  const archive = makeZipBuffer(
+    "tess-s0001-4-2_120.000000_-20.000000_20x20_astrocut.fits",
+    fits
+  );
+  await page.route("https://mast.stsci.edu/tesscut/api/v0.1/sector?**", async (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get("ra")).toBe("120");
+    expect(url.searchParams.get("dec")).toBe("-20");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({
+        results: [
+          { sectorName: "tess-s0001-4-2", sector: "0001", camera: "4", ccd: "2" },
+          { sectorName: "tess-s0001-3-1", sector: "0001", camera: "3", ccd: "1" }
+        ]
+      })
+    });
+  });
+  await page.route("https://mast.stsci.edu/tesscut/api/v0.1/astrocut?**", async (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get("sector")).toBe("1");
+    expect(url.searchParams.get("x")).toBe("20");
+    expect(url.searchParams.get("y")).toBe("20");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/zip",
+      headers: { "access-control-allow-origin": "*" },
+      body: archive
+    });
+  });
+
+  await page.goto("/");
+  await page.locator("#tesscut-ra").fill("120");
+  await page.locator("#tesscut-dec").fill("-20");
+  await page.locator("#tesscut-search").click();
+  await expect(page.locator("#tesscut-sector-results")).toContainText("1 TESS sector found");
+  await expect(page.locator(".tesscut-sector-button")).toHaveCount(1);
+  await expect(page.locator(".tesscut-sector-button")).toContainText("Camera 4 / CCD 2");
+  await expect(page.locator(".tesscut-sector-button")).toContainText("Camera 3 / CCD 1");
+
+  await page.locator(".tesscut-sector-button").click();
+  await expect(page.locator(".tesscut-product-button")).toHaveCount(1);
+  await expect(page.locator("#tesscut-product-results")).toContainText("40 cadences");
+  await expect(page.locator("#tesscut-product-results")).toContainText("WCS-centred circular aperture");
+
+  await page.locator(".tesscut-product-button").click();
+  await expect(page.locator("#dataset-name")).toContainText("TESS Sector 1");
+  await expect(page.locator("#point-count")).toHaveText("40", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("Analysed 40 usable observations");
+  await expect(page.locator("#result-detail")).toContainText("TESSCut: sector 1");
+  await expect(page.locator("#result-detail")).toContainText("Source aperture: WCS-centred circular aperture");
+  await expect(page.locator("#result-detail")).toContainText("Background: per-cadence median of off-aperture pixels");
+  await expect(page.locator("#tesscut-status")).toContainText("Loaded");
 });
 
 test("mobile layout remains within the viewport", async ({ page }) => {
