@@ -97,6 +97,31 @@
           <button class="button button-quiet button-full" id="mast-search" type="button">SEARCH NASA ARCHIVE ↗</button>
           <div id="mast-results" class="mast-results" aria-live="polite"></div>
           <div class="panel-divider"></div>
+          <div class="panel-kicker">TESSCUT / PIXEL PHOTOMETRY</div>
+          <p class="field-help">Build a light curve directly from TESS target-pixel files. Enter sky coordinates or copy them from a MAST search; the selected cutout is downloaded from public MAST and parsed in this browser.</p>
+          <div class="field-row">
+            <label class="field-label" for="tesscut-ra">Right ascension <small>degrees</small><input class="field-input" id="tesscut-ra" type="number" min="0" max="359.999999" step="0.000001" placeholder="e.g. 84.291188"></label>
+            <label class="field-label" for="tesscut-dec">Declination <small>degrees</small><input class="field-input" id="tesscut-dec" type="number" min="-90" max="90" step="0.000001" placeholder="e.g. -80.469120"></label>
+          </div>
+          <button class="button button-quiet button-full" id="tesscut-use-mast-coordinates" type="button" disabled>USE MAST COORDINATES</button>
+          <div class="field-help" id="tesscut-coordinate-source">Enter coordinates manually or use a coordinate match from a MAST search.</div>
+          <label class="field-label" for="tesscut-size">Cutout size <small>pixels per side</small></label>
+          <select class="field-input" id="tesscut-size">
+            <option value="10">10 × 10</option>
+            <option value="20" selected>20 × 20 · recommended</option>
+            <option value="30">30 × 30</option>
+            <option value="50">50 × 50</option>
+          </select>
+          <div class="field-row">
+            <label class="field-label" for="tesscut-aperture-radius">Source aperture <small>radius / px</small><input class="field-input" id="tesscut-aperture-radius" type="number" min="0.5" max="5" step="0.25" value="1.5"></label>
+            <label class="field-label" for="tesscut-background-mode">Background model<select class="field-input" id="tesscut-background-mode"><option value="median" selected>Local median</option><option value="pipeline">MAST pipeline</option></select></label>
+          </div>
+          <button class="button button-quiet button-full" id="tesscut-search" type="button">FIND TESS SECTORS ↗</button>
+          <div id="tesscut-status" class="tesscut-status" role="status" aria-live="polite">Enter target coordinates to search TESS coverage.</div>
+          <div id="tesscut-sector-results" class="mast-results" aria-live="polite"></div>
+          <div id="tesscut-product-results" class="mast-results" aria-live="polite"></div>
+          <div class="field-help">A sector lookup sends these coordinates to MAST. Downloaded FITS pixels are processed locally. Background subtraction is enabled by default.</div>
+          <div class="panel-divider"></div>
           <div class="panel-kicker">02 / STELLAR ASSUMPTIONS</div>
           <label class="field-label" for="stellar-radius">Host star radius <small>in solar radii</small></label>
           <input class="field-input" id="stellar-radius" type="number" min="0.05" max="100" step="0.05" value="1">
