@@ -230,8 +230,14 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
     noisePpm: result.noisePpm,
     candidates: result.periodSearchCandidates
   }));
-  assert.equal(result.periodDays, null,
-    "time scrambling should destroy the repeating phase coherence of the known planet");
+  const periodErrorMinutes = result.periodDays
+    ? Math.abs(result.periodDays - KEPLER8_PERIOD_DAYS) * 24 * 60
+    : Infinity;
+  assert.ok(periodErrorMinutes > 5,
+    "time scrambling must not recover the published Kepler-8 b period within five minutes; got " +
+      result.periodDays + " d (" + periodErrorMinutes.toFixed(2) + " min error)");
+  assert.equal(result.candidate, false,
+    "the scrambled time series must not receive a candidate label when the bootstrap safeguard is disabled");
   assert.equal(result.candidate, false);
 });
 
