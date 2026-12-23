@@ -1,6 +1,6 @@
 import { parseLightCurve } from "./parser.js";
 import { MAX_IMPORT_BYTES } from "./limits.js";
-import { parseFitsLightCurve } from "./fits.js";
+import { parseFitsLightCurve, parseTessCutLightCurve } from "./fits.js";
 import { AnalysisWorkerClient } from "./analysis-client.js";
 import { foldLightCurve } from "./analysis.js";
 import { drawLightCurve, drawPhaseCurve } from "./chart.js";
