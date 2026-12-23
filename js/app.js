@@ -116,7 +116,15 @@ function render() {
     }
   }
   if (a?.searchWasSampled) notes.push("Period search used a uniform " + a.searchPointCount.toLocaleString() + "-point sample.");
-  if (a?.periodGridLimited) notes.push("Period grid was capped at " + a.periodTrialCount.toLocaleString() + " trials; refine the period range for more precision.");
+  if (a?.periodGridLimited) {
+    notes.push("Coarse period grid was capped at " + a.periodTrialCount.toLocaleString() +
+      " trials. " + a.refinedPeakCount + " separated peaks were refined using " +
+      a.periodRefinementSteps + " frequency steps per peak; " +
+      (a.periodRefinementGridLimited
+        ? "the local refinement also reached its 120-step ceiling, so period coverage remains incomplete."
+        : "local peak resolution met the requested duration/baseline frequency spacing, but unsampled peaks outside those refinements remain possible.") +
+      " Candidate screening stays withheld until the global coarse grid is complete.");
+  }
   if (a?.hasRepeatedTransit && (a.bootstrapExceedanceRate === null || a.bootstrapExceedanceRate === undefined)) {
     notes.push("Candidate screening withheld: the moving-block residual bootstrap was skipped or could not run; no low false-alarm rate is assumed.");
   }
