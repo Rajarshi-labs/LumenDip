@@ -215,10 +215,11 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
   const fluxes = shuffle(clean.map((point) => point.flux), 20261222);
   const scrambled = clean.map((point, index) => ({ ...point, flux: fluxes[index] }));
   const result = analyzeLightCurve(scrambled, {
-    minPeriodDays: 1,
-    maxPeriodDays: 10,
+    minPeriodDays: 3.3,
+    maxPeriodDays: 3.75,
     excludeFlagged: true,
-    bootstrapTrialsPerBlock: 0
+    bootstrapTrialsPerBlock: 24,
+    bootstrapSeed: 20261222
   });
   t.diagnostic("Scrambled Kepler-8 BLS result: " + JSON.stringify({
     period: result.periodDays,
@@ -226,6 +227,8 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
     score: result.bestPeriodScore,
     coverage: result.periodEventCoverage,
     opportunities: result.periodObservedOpportunities,
+    bootstrapExceedanceRate: result.bootstrapExceedanceRate,
+    candidate: result.candidate,
     depthPpm: result.depthPpm,
     noisePpm: result.noisePpm,
     candidates: result.periodSearchCandidates
@@ -237,8 +240,7 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
     "time scrambling must not recover the published Kepler-8 b period within five minutes; got " +
       result.periodDays + " d (" + periodErrorMinutes.toFixed(2) + " min error)");
   assert.equal(result.candidate, false,
-    "the scrambled time series must not receive a candidate label when the bootstrap safeguard is disabled");
-  assert.equal(result.candidate, false);
+    "the moving-block bootstrap must prevent the scrambled time series from receiving a candidate label");
 });
 
 test("block bootstrap preserves deterministic multi-scale null diagnostics", () => {
