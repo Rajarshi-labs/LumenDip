@@ -228,6 +228,7 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
     coverage: result.periodEventCoverage,
     opportunities: result.periodObservedOpportunities,
     bootstrapExceedanceRate: result.bootstrapExceedanceRate,
+    periodGridLimited: result.periodGridLimited,
     candidate: result.candidate,
     depthPpm: result.depthPpm,
     noisePpm: result.noisePpm,
@@ -239,8 +240,12 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
   assert.ok(periodErrorMinutes > 5,
     "time scrambling must not recover the published Kepler-8 b period within five minutes; got " +
       result.periodDays + " d (" + periodErrorMinutes.toFixed(2) + " min error)");
+  assert.ok(
+    result.bootstrapExceedanceRate === null || result.bootstrapExceedanceRate > 0.05,
+    "a scrambled time series must not produce a sufficiently small bootstrap exceedance rate"
+  );
   assert.equal(result.candidate, false,
-    "the moving-block bootstrap must prevent the scrambled time series from receiving a candidate label");
+    "candidate promotion must remain withheld when the bootstrap is unavailable or inconclusive");
 });
 
 test("block bootstrap preserves deterministic multi-scale null diagnostics", () => {
