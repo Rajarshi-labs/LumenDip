@@ -349,12 +349,12 @@ test("real Kepler noise injection matrix measures recovery across period, depth 
   }));
 
   assert.equal(total, 16);
-  assert.ok(successes >= 10,
-    "the measured regression floor is 10/16 real-noise recoveries; observed: " + JSON.stringify(outcomes));
+  assert.ok(successes >= 12,
+    "the alias-aware ranking must retain the measured 12/16 recovery floor on the deterministic real-noise matrix; observed: " + JSON.stringify(outcomes));
   assert.equal(byTarget["Kepler-10 Q6"], 8,
     "all eight Kepler-10 Q6 combinations must remain recoverable: " + JSON.stringify(outcomes.filter((item) => item.target === "Kepler-10 Q6")));
-  assert.ok(byTarget["Kepler-8 Q1"] >= 2,
-    "at least the two high-depth 2.1-day Kepler-8 Q1 controls must remain recoverable: " + JSON.stringify(outcomes.filter((item) => item.target === "Kepler-8 Q1")));
+  assert.ok(byTarget["Kepler-8 Q1"] >= 4,
+    "at least four Kepler-8 Q1 controls must remain recoverable after alias-aware ranking: " + JSON.stringify(outcomes.filter((item) => item.target === "Kepler-8 Q1")));
 });
 
 
@@ -438,10 +438,11 @@ test("blind full-range BLS ranking suppresses high-SNR aliases with poor event c
   assert.ok(outcomes.every((item) =>
     Number.isFinite(item.rawBlsScore) &&
     Number.isFinite(item.rankingScore) &&
-    Number.isFinite(item.eventCoverage)
-  ), "the blind search must report raw score and event-coverage diagnostics for each injection");
-  assert.ok(recovered >= 4,
-    "the blind full-range search should recover at least four of these seven injections without using injected periods: " +
+    Number.isFinite(item.eventCoverage) &&
+    item.eventCoverage >= 0.8
+  ), "the blind search must recover peaks supported by consistent detections across observable transit windows");
+  assert.ok(recovered >= 6,
+    "the blind full-range search should recover at least six of these seven injections without using injected periods: " +
     JSON.stringify(outcomes));
 });
 
