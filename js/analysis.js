@@ -40,6 +40,22 @@ function countObservedEvents(points, period, epoch, durationDays, noise, baselin
   }
   return events;
 }
+function countObservedTransitOpportunities(points, period, epoch, durationDays) {
+  const halfPhase = durationDays / period / 2;
+  const byCycle = new Map();
+  for (const point of points) {
+    const cycle = Math.round((point.time - epoch) / period);
+    const phaseDistance = Math.abs(wrapPhase((point.time - epoch) / period + 0.5) - 0.5);
+    if (phaseDistance <= halfPhase) {
+      byCycle.set(cycle, (byCycle.get(cycle) || 0) + 1);
+    }
+  }
+  let opportunities = 0;
+  for (const sampleCount of byCycle.values()) {
+    if (sampleCount >= 2) opportunities += 1;
+  }
+  return opportunities;
+}
 function makeWeights(points, noise) {
   return points.map((point) => {
     // Flux uncertainties must be in the same normalized units as point.normalized.
@@ -152,7 +168,7 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
   const minimumDurationDays = minDurationHours / 24;
   const recommendedFrequencyStep = minimumDurationDays / (oversample * span * span);
   const requestedTrials = Math.max(2, Math.ceil((highFrequency - lowFrequency) / recommendedFrequencyStep) + 1);
-  const maxTrials = Math.max(64, Math.min(8000, Math.floor(Number(options.maxPeriodTrials) || 3500)));
+  const maxTrials = Math.max(64, Math.min(8000, Math.floor(Number(options.maxPeriodTrials) || 6000)));
   const trialCount = Math.min(requestedTrials, maxTrials);
   const gridLimited = requestedTrials > trialCount;
   const coarseFrequencyStep = (highFrequency - lowFrequency) / (trialCount - 1);
@@ -186,7 +202,7 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
   }
   localPeaks.sort((a, b) => b.result.score - a.result.score);
 
-  const maxRefinementPeaks = Math.max(1, Math.min(12, Math.floor(Number(options.maxRefinementPeaks) || 6)));
+  const maxRefinementPeaks = Math.max(1, Math.min(12, Math.floor(Number(options.maxRefinementPeaks) || 12)));
   const peakSeparationBins = Math.max(2, Math.floor(Number(options.peakSeparationBins) || 3));
   const selectedPeaks = [];
   for (const peak of localPeaks) {
@@ -196,8 +212,8 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
     }
   }
 
-  const refinementSteps = Math.max(8, Math.min(120, Math.floor(Number(options.refinementSteps) || 24)));
-  let best = null;
+  const refinementSteps = Math.max(8, Math.min(120, Math.floor(Number(options.refinementSteps) || 40)));
+  const refinedCandidates = [];
   let refinementTrialCount = 0;
   for (const peak of selectedPeaks) {
     const refineLow = Math.max(lowFrequency, peak.frequency - coarseFrequencyStep);
@@ -209,12 +225,54 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
       refinementTrialCount += 1;
       if (result && (!peakBest || result.score > peakBest.score)) peakBest = result;
     }
-    if (peakBest && (!best || peakBest.score > best.score)) best = peakBest;
+    if (!peakBest) continue;
+    const events = countObservedEvents(
+      points, peakBest.period, peakBest.epoch, peakBest.durationDays,
+      noise, baseline, peakBest.depth
+    );
+    const opportunities = countObservedTransitOpportunities(
+      points, peakBest.period, peakBest.epoch, peakBest.durationDays
+    );
+    const eventCoverage = opportunities > 0
+      ? Math.min(1, events / opportunities)
+      : 0;
+    // A high raw BLS SNR can be produced by a few coincident instrumental or
+    // stellar dips. Discount peaks that explain only a small fraction of the
+    // transit windows that the actual cadence/gaps made observable.
+    // This is a ranking heuristic only; it is not a calibrated significance.
+    peakBest.events = events;
+    peakBest.observedTransitOpportunities = opportunities;
+    peakBest.eventCoverage = eventCoverage;
+    peakBest.rawScore = peakBest.score;
+    peakBest.rankingScore = peakBest.score * Math.sqrt(eventCoverage);
+    refinedCandidates.push(peakBest);
   }
 
-  if (best) {
-    best.events = countObservedEvents(points, best.period, best.epoch, best.durationDays, noise, baseline, best.depth);
-  }
+  const repeatableCandidates = refinedCandidates
+    .filter((candidate) => candidate.events >= 2 && candidate.observedTransitOpportunities >= 2)
+    .sort((left, right) =>
+      right.rankingScore - left.rankingScore ||
+      right.rawScore - left.rawScore
+    );
+  const rawFallback = refinedCandidates.reduce((current, candidate) =>
+    !current || candidate.rawScore > current.rawScore ? candidate : current, null);
+  const best = repeatableCandidates[0] || rawFallback;
+  const candidateSummaries = refinedCandidates
+    .slice()
+    .sort((left, right) =>
+      right.rankingScore - left.rankingScore ||
+      right.rawScore - left.rawScore
+    )
+    .slice(0, 6)
+    .map((candidate) => ({
+      periodDays: candidate.period,
+      rawScore: candidate.rawScore,
+      rankingScore: candidate.rankingScore,
+      events: candidate.events,
+      observedOpportunities: candidate.observedTransitOpportunities,
+      eventCoverage: candidate.eventCoverage
+    }));
+
   return {
     best,
     trialCount,
@@ -225,7 +283,9 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
     durationsHours: searchDurations,
     frequencyStep: coarseFrequencyStep,
     recommendedFrequencyStep,
-    refinedPeakCount: selectedPeaks.length
+    refinedPeakCount: selectedPeaks.length,
+    rankingMethod: "BLS SNR weighted by square root of observed event coverage",
+    candidates: candidateSummaries
   };
 }
 function seededRandom(seedValue) {
@@ -470,6 +530,11 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     refinedPeakCount: search.refinedPeakCount || 0,
     periodGridLimited: search.gridLimited,
     requestedPeriodTrials: search.requestedTrials || search.trialCount,
+    periodEventCoverage: best?.eventCoverage ?? null,
+    periodObservedOpportunities: best?.observedTransitOpportunities ?? 0,
+    periodRankingScore: best?.rankingScore ?? null,
+    periodRankingMethod: search.rankingMethod || "raw BLS SNR",
+    periodSearchCandidates: search.candidates || [],
     spanDays,
     cadenceDays,
     baselineFlux: referenceFlux,
