@@ -13,7 +13,7 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 - Sorts time samples and combines duplicate timestamps using inverse-variance weighting where errors are available.
 - Excludes non-zero NASA QUALITY values by default; the UI can retain flagged observations for comparison.
 - Normalizes flux and estimates photometric noise with a full-sample Gaussian-scaled MAD, using quoted flux uncertainties as a floor.
-- Performs a weighted, phase-binned BLS-style box search using a duration/baseline-squared frequency-grid heuristic, then refines multiple separated local peaks.
+- Performs a weighted, phase-binned BLS-style box search using a duration/baseline-squared frequency-grid heuristic, refines multiple separated local peaks, and ranks refined peaks using consistent detections across the transit windows actually observable in the cadence/gap pattern.
 - Requires at least two distinct observed transit events before reporting an orbital period.
 - Displays transit depth, normalized-error-weighted uncertainty, a BLS depth-SNR ranking statistic, estimated period, epoch, duration, approximate planet radius, repeated events, odd/even depth consistency and secondary-eclipse warnings.
 - Folds the observations around the returned period for visual inspection.
@@ -126,7 +126,7 @@ Text inputs need at least 10 distinct time/flux observations. Imports are limite
 
 The search is a simplified implementation of a weighted periodic box model inspired by the BLS method of Kovács, Zucker & Mazeh (2002). It bins normalized observations by phase for a finite grid of trial frequencies, evaluates box-shaped windows of selected durations using weighted in-transit/out-of-transit means, then refines the best coarse frequency locally.
 
-The browser implementation is not a drop-in replacement for Astropy's BoxLeastSquares implementation. Finite period grids, binning, gaps, cadence, stellar variability and detrending choices can shift the best period and depth. Very large inputs are downsampled uniformly to at most 12,000 observations for the period search; all accepted observations remain in the plot. The search grid is capped at 3,500 trial frequencies, and the UI flags when that cap is reached. Candidate screening is withheld whenever the coarse search grid is capped; tighten the period interval or increase the trial budget before interpreting a signal as a screened candidate.
+The browser implementation is not a drop-in replacement for Astropy's BoxLeastSquares implementation. Finite period grids, binning, gaps, cadence, stellar variability and detrending choices can shift the best period and depth. Very large inputs are downsampled uniformly to at most 12,000 observations for the period search; all accepted observations remain in the plot. The search grid is capped at 6,000 coarse trial frequencies and the app refines up to 12 separated local peaks. It ranks each refined peak by its weighted BLS SNR multiplied by the square root of the fraction of cadence-supported transit windows that show a consistent event. This discourages high-SNR aliases supported by only a minority of the available events. The raw BLS score and leading alternatives remain available as diagnostics. This event-coverage ranking is a heuristic, not a calibrated false-alarm probability. Candidate screening is still withheld whenever the coarse search grid is capped; tighten the period interval or increase the trial budget before interpreting a signal as a screened candidate.
 
 ### Radius estimate
 
