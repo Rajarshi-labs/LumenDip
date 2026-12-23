@@ -361,7 +361,26 @@ test("real Kepler noise injection matrix measures recovery across period, depth 
 
 test("blind full-range BLS ranking suppresses high-SNR aliases with poor event coverage", (t) => {
   const parsed = loadKepler8();
-  const clean = prepareLightCurve(parsed.points, { excludeFlagged: true }).points;
+  const publishedPlanet = analyzeLightCurve(parsed.points, {
+    minPeriodDays: 3.3,
+    maxPeriodDays: 3.75,
+    excludeFlagged: true,
+    bootstrapTrialsPerBlock: 0
+  });
+  assert.ok(publishedPlanet.periodDays);
+  assert.ok(Math.abs(publishedPlanet.periodDays - KEPLER8_PERIOD_DAYS) * 24 * 60 < 5);
+  const durationDays = publishedPlanet.durationHours / 24;
+  const clean = publishedPlanet.points.map((point) => {
+    const cycle = (point.time - publishedPlanet.epoch) / publishedPlanet.periodDays;
+    const phase = ((cycle + 0.5) % 1 + 1) % 1 - 0.5;
+    const inPublishedTransit = Math.abs(phase) <= durationDays / publishedPlanet.periodDays / 2;
+    return {
+      ...point,
+      flux: inPublishedTransit
+        ? point.flux / Math.max(0.5, 1 - publishedPlanet.depthFraction)
+        : point.flux
+    };
+  });
   const cases = [
     { period: 2.1, depthPpm: 1000, durationHours: 1.5 },
     { period: 2.1, depthPpm: 1000, durationHours: 3 },
