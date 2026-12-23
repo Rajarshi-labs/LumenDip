@@ -358,6 +358,77 @@ test("real Kepler noise injection matrix measures recovery across period, depth 
 });
 
 
+
+test("blind full-range BLS ranking suppresses high-SNR aliases with poor event coverage", (t) => {
+  const parsed = loadKepler8();
+  const clean = prepareLightCurve(parsed.points, { excludeFlagged: true }).points;
+  const cases = [
+    { period: 2.1, depthPpm: 1000, durationHours: 1.5 },
+    { period: 2.1, depthPpm: 1000, durationHours: 3 },
+    { period: 2.1, depthPpm: 2500, durationHours: 1.5 },
+    { period: 4.5, depthPpm: 1000, durationHours: 1.5 },
+    { period: 4.5, depthPpm: 1000, durationHours: 3 },
+    { period: 4.5, depthPpm: 2500, durationHours: 1.5 },
+    { period: 4.5, depthPpm: 2500, durationHours: 3 }
+  ];
+  const outcomes = [];
+  for (const item of cases) {
+    const epoch = clean[0].time + (clean[1].time - clean[0].time) * 10;
+    const injected = injectBox(clean, {
+      period: item.period,
+      epoch,
+      durationHours: item.durationHours,
+      primaryDepth: item.depthPpm / 1e6
+    });
+    const result = analyzeLightCurve(injected, {
+      minPeriodDays: 1,
+      maxPeriodDays: 10,
+      maxPeriodTrials: 6000,
+      maxRefinementPeaks: 12,
+      refinementSteps: 40,
+      bins: 256,
+      oversample: 5,
+      excludeFlagged: true,
+      bootstrapTrialsPerBlock: 0
+    });
+    const periodErrorMinutes = result.periodDays
+      ? Math.abs(result.periodDays - item.period) * 24 * 60
+      : Infinity;
+    outcomes.push({
+      injectedPeriodDays: item.period,
+      depthPpm: item.depthPpm,
+      durationHours: item.durationHours,
+      recoveredPeriodDays: result.periodDays,
+      periodErrorMinutes: Number.isFinite(periodErrorMinutes) ? Number(periodErrorMinutes.toFixed(2)) : null,
+      events: result.eventCount,
+      opportunities: result.periodObservedOpportunities,
+      eventCoverage: result.periodEventCoverage,
+      rankingScore: result.periodRankingScore,
+      rawBlsScore: result.bestPeriodScore,
+      gridLimited: result.periodGridLimited
+    });
+  }
+  const recovered = outcomes.filter((item) =>
+    Number.isFinite(item.periodErrorMinutes) &&
+    item.periodErrorMinutes <= 5 &&
+    item.events >= 2
+  ).length;
+  t.diagnostic("Blind Kepler-8 full-range alias-aware injection matrix: " + JSON.stringify({
+    total: outcomes.length,
+    recoveries: recovered,
+    outcomes
+  }));
+  assert.equal(outcomes.length, cases.length);
+  assert.ok(outcomes.every((item) =>
+    Number.isFinite(item.rawBlsScore) &&
+    Number.isFinite(item.rankingScore) &&
+    Number.isFinite(item.eventCoverage)
+  ), "the blind search must report raw score and event-coverage diagnostics for each injection");
+  assert.ok(recovered >= 4,
+    "the blind full-range search should recover at least four of these seven injections without using injected periods: " +
+    JSON.stringify(outcomes));
+});
+
 test("measures whether gap-aware detrending improves Kepler-8 real-noise injection recovery", (t) => {
   const parsed = loadKepler8();
   const clean = prepareLightCurve(parsed.points, { excludeFlagged: true }).points;
