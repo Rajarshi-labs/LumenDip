@@ -348,7 +348,7 @@ function renderTessCutProducts(products, sector) {
     detail.textContent = product.parsed
       ? product.parsed.points.length.toLocaleString() + " cadences · " +
         product.parsed.metadata.cutoutWidth + "×" + product.parsed.metadata.cutoutHeight +
-        " px · " + product.parsed.metadata.apertureMethod + " · "
+        " px · " + product.parsed.metadata.apertureMethod + " · " +
         product.parsed.metadata.aperturePixelCount + " source pixels · " +
         product.parsed.metadata.backgroundPixelCount + " background pixels"
       : "Could not parse: " + product.error;
