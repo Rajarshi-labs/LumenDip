@@ -202,7 +202,7 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
   }
   localPeaks.sort((a, b) => b.result.score - a.result.score);
 
-  const maxRefinementPeaks = Math.max(1, Math.min(12, Math.floor(Number(options.maxRefinementPeaks) || 12)));
+  const maxRefinementPeaks = Math.max(1, Math.min(24, Math.floor(Number(options.maxRefinementPeaks) || 16)));
   const peakSeparationBins = Math.max(2, Math.floor(Number(options.peakSeparationBins) || 3));
   const selectedPeaks = [];
   for (const peak of localPeaks) {
