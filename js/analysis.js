@@ -656,8 +656,8 @@ export function analyzeLightCurve(inputPoints, options = {}) {
 
   // Do not promote a signal when the red-noise diagnostic was skipped or
   // could not be estimated. Missing significance evidence is not a pass.
-  const candidate = hasRepeatedTransit && !search.gridLimited && snr >= 7.1 &&
-    binaryDiagnostics.flags.length === 0 &&
+  const candidate = hasRepeatedTransit && !search.gridLimited && !search.refinementGridLimited &&
+    snr >= 7.1 && binaryDiagnostics.flags.length === 0 &&
     Boolean(nullDiagnostic) && nullDiagnostic.sufficientSurrogates &&
     nullDiagnostic.upperBound95 <= BOOTSTRAP_SCREENING_THRESHOLD;
   const stellarRadiusSolar = Math.max(0.05, Number(options.stellarRadiusSolar) || 1);
@@ -710,6 +710,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
       ? "Possible eclipsing-binary signature — do not treat as a planet candidate" :
       candidate ? "Promising periodic transit signal — independent vetting required" :
       hasRepeatedTransit && search.gridLimited ? "Period-search grid was capped; candidate screening is withheld until the search range or trial budget is refined" :
+      hasRepeatedTransit && search.refinementGridLimited ? "Local period-peak refinement did not reach the requested frequency spacing; candidate screening is withheld" :
       hasRepeatedTransit && nullDiagnostic &&
         (!nullDiagnostic.sufficientSurrogates || nullDiagnostic.upperBound95 > BOOTSTRAP_SCREENING_THRESHOLD)
         ? "Periodic dip found, but the red-noise bootstrap upper confidence bound is not below the 5% screening threshold" :
