@@ -88,20 +88,34 @@ async function mastRequest(request, signal, options = {}) {
     }
   );
 }
+function assertNumericIdentifierHasPrefix(target) {
+  if (/^\d{5,14}$/.test(target)) {
+    throw new Error(
+      "Numeric target identifiers are ambiguous without a catalog prefix. Use KIC, TIC or EPIC (for example, KIC 11904151 or TIC 307210830)."
+    );
+  }
+}
+
 function targetPatterns(target) {
   const clean = target.trim();
-  const kic = clean.match(/^(?:KIC\s*)?(\d{5,12})$/i);
+  const epic = clean.match(/^EPIC\s*(\d{7,10})$/i);
+  if (epic) {
+    const id = epic[1];
+    return ["%EPIC " + id + "%", "%EPIC" + id + "%", "%" + id + "%"];
+  }
+  const kic = clean.match(/^KIC\s*(\d{5,12})$/i);
   if (kic) {
     const id = kic[1];
     return ["%kplr" + id.padStart(9, "0") + "%", "%KIC " + id + "%", "%" + id + "%"];
   }
-  const tic = clean.match(/^(?:TIC\s*)?(\d{5,14})$/i);
+  const tic = clean.match(/^TIC\s*(\d{5,14})$/i);
   if (tic) return ["%TIC " + tic[1] + "%", "%tic" + tic[1] + "%", "%" + tic[1] + "%"];
   return ["%" + clean.replace(/[%_]/g, "") + "%"];
 }
 export async function searchMastLightCurves(target, mission = "ALL", signal, options = {}) {
   const query = String(target || "").trim();
-  if (query.length < 3) throw new Error("Enter a target name, KIC ID or TIC ID.");
+  if (query.length < 3) throw new Error("Enter a target name, KIC ID, TIC ID or EPIC ID.");
+  assertNumericIdentifierHasPrefix(query);
   const collections = mission === "ALL" ? ["Kepler", "K2", "TESS"] :
     mission === "KEPLER" ? ["Kepler"] : mission === "K2" ? ["K2"] : ["TESS"];
   const all = [];
@@ -235,9 +249,10 @@ export async function downloadMastProduct(product, signal, options = {}) {
 }
 export async function searchExoplanetArchive(target, signal, options = {}) {
   const clean = String(target || "").trim();
-  const tic = clean.match(/^(?:TIC\s*)?(\d{5,14})$/i);
+  assertNumericIdentifierHasPrefix(clean);
+  const tic = clean.match(/^TIC\s*(\d{5,14})$/i);
   const toi = clean.match(/^TOI[-\s]?(\d{1,6}(?:\.\d{1,2})?)$/i);
-  const kic = clean.match(/^(?:KIC\s*)?(\d{5,12})$/i);
+  const kic = clean.match(/^KIC\s*(\d{5,12})$/i);
   let query = null;
   let label = "";
   if (tic) {
