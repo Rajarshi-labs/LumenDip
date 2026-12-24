@@ -130,6 +130,45 @@ test("text parser rejects blank timestamps instead of coercing them to zero", ()
     "blank quality cells are unknown, not a zero/clean bitmask");
 });
 
+test("text parser prioritizes observation time and flux over timing and uncertainty columns", () => {
+  const rows = ["TIMEDEL,PDCSAP_FLUX_ERR,TIME,PDCSAP_FLUX,QUALITY"];
+  for (let index = 0; index < 12; index += 1) {
+    rows.push(`0.020,0.0002,${2457000 + index * 0.02},1.001,0`);
+  }
+  const points = parseLightCurve(rows.join("\n"));
+  assert.equal(points.length, 12);
+  assert.equal(points[0].time, 2457000);
+  assert.equal(points[0].flux, 1.001);
+  assert.equal(points[0].error, 0.0002);
+  assert.equal(points[0].quality, 0);
+});
+
+test("text parser refuses to treat an uncertainty-only column as measured flux", () => {
+  const rows = ["TIME,FLUX_ERR,QUALITY"];
+  for (let index = 0; index < 12; index += 1) {
+    rows.push(`${2457000 + index * 0.02},0.0002,0`);
+  }
+  assert.throws(
+    () => parseLightCurve(rows.join("\n")),
+    /uncertainty\/error column cannot be used as the measured flux/
+  );
+});
+
+test("explicit text-parser column indexes take precedence over inferred header names", () => {
+  const rows = ["TIME,BJD,FLUX_ERR,FLUX"];
+  for (let index = 0; index < 12; index += 1) {
+    rows.push(`${2457000 + index},${index * 0.02},0.0002,1.001`);
+  }
+  const points = parseLightCurve(rows.join("\n"), {
+    timeColumn: 1,
+    fluxColumn: 3,
+    errorColumn: 2
+  });
+  assert.equal(points[0].time, 0);
+  assert.equal(points[0].flux, 1.001);
+  assert.equal(points[0].error, 0.0002);
+});
+
 test("moving-block residual resampling preserves observing-segment boundaries", () => {
   const residuals = [1, 2, 3, 4, 5, 6, 100, 101, 102, 103, 104, 105];
   const segments = [[0, 6], [6, 12]];
@@ -167,6 +206,43 @@ test("canonical preparation rejects blank direct-input time and flux values", ()
   assert.equal(prepared.points.length, 10);
   assert.equal(prepared.points.find((point) => point.time === 3).quality, null,
     "a blank quality value must remain unknown instead of becoming quality zero");
+});
+
+test("duplicate inverse-variance averaging avoids overflow for large finite flux values", () => {
+  const points = Array.from({ length: 10 }, (_, index) => ({
+    time: index,
+    flux: 1,
+    error: 0.001
+  }));
+  points.push(
+    { time: 0, flux: 9e307, error: 1 },
+    { time: 0, flux: 9e307, error: 1 },
+    { time: 0, flux: 9e307, error: 1 }
+  );
+
+  const prepared = prepareLightCurve(points, { excludeFlagged: false });
+  const merged = prepared.points.find((point) => point.time === 0);
+  assert.equal(merged.flux, 9e307);
+  assert.ok(Number.isFinite(merged.flux));
+  assert.ok(Number.isFinite(merged.error) && merged.error > 0);
+});
+
+test("duplicate arithmetic averaging avoids overflow for large finite flux values", () => {
+  const points = Array.from({ length: 10 }, (_, index) => ({
+    time: index,
+    flux: 1
+  }));
+  points.push(
+    { time: 0, flux: 9e307 },
+    { time: 0, flux: 9e307 },
+    { time: 0, flux: 9e307 }
+  );
+
+  const prepared = prepareLightCurve(points, { excludeFlagged: false });
+  const merged = prepared.points.find((point) => point.time === 0);
+  assert.equal(merged.flux, 9e307);
+  assert.equal(merged.error, null);
+  assert.ok(Number.isFinite(merged.flux));
 });
 
 test("duplicate inverse-variance weights remain finite for extreme valid uncertainty scales", () => {
