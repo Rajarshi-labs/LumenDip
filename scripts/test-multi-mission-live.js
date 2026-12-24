@@ -160,14 +160,29 @@ async function validateTessSPOCMultiSector() {
   const cleanResult = analyzeLightCurve(combined, {
     minPeriodDays: 5.5,
     maxPeriodDays: 7,
-    maxPeriodTrials: 6000,
-    maxRefinementPeaks: 16,
-    refinementSteps: 40,
-    bins: 256,
+    maxPeriodTrials: 8000,
+    maxRefinementPeaks: 24,
+    refinementSteps: 80,
+    bins: 512,
     oversample: 5,
     excludeFlagged: true,
     bootstrapTrialsPerBlock: 0
   });
+  process.stdout.write("Pi Mensae multi-sector BLS diagnostic: " + JSON.stringify({
+    pointCount: cleanResult.pointCount,
+    spanDays: cleanResult.spanDays,
+    periodDays: cleanResult.periodDays,
+    rawBlsScore: cleanResult.bestPeriodScore,
+    reportedSnr: cleanResult.snr,
+    depthPpm: cleanResult.depthPpm,
+    noisePpm: cleanResult.noisePpm,
+    eventCount: cleanResult.eventCount,
+    eventCoverage: cleanResult.periodEventCoverage,
+    observedOpportunities: cleanResult.periodObservedOpportunities,
+    gridLimited: cleanResult.periodGridLimited,
+    candidateCount: cleanResult.periodSearchCandidates.length,
+    candidates: cleanResult.periodSearchCandidates
+  }) + "\\n");
   const periodErrorMinutes = cleanResult.periodDays
     ? Math.abs(cleanResult.periodDays - PI_MEN.periodDays) * 24 * 60
     : Infinity;
