@@ -88,3 +88,28 @@ export function resampleMovingBlocks(values, segments, blockLength, random = Mat
   }
   return output;
 }
+
+// One-sided Wilson score upper confidence bound for a binomial proportion.
+// The caller supplies z; the analysis pipeline uses a Bonferroni-adjusted z
+// across its tested block scales so the maximum bound has at least 95%
+// family-wise coverage.
+export function wilsonUpperBound(successes, trials, z = 1.96) {
+  const k = Number(successes);
+  const n = Number(trials);
+  const zScore = Number(z);
+  if (!Number.isSafeInteger(n) || n < 1 ||
+      !Number.isSafeInteger(k) || k < 0 || k > n ||
+      !Number.isFinite(zScore) || zScore <= 0) {
+    throw new RangeError("Wilson upper bound requires 0 <= successes <= positive integer trials and a positive finite z-score.");
+  }
+
+  const proportion = k / n;
+  const zSquared = zScore * zScore;
+  const denominator = 1 + zSquared / n;
+  const center = proportion + zSquared / (2 * n);
+  const margin = zScore * Math.sqrt(
+    proportion * (1 - proportion) / n +
+    zSquared / (4 * n * n)
+  );
+  return Math.min(1, (center + margin) / denominator);
+}

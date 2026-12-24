@@ -130,12 +130,22 @@ function render() {
   }
   if (a?.bootstrapExceedanceRate !== null && a?.bootstrapExceedanceRate !== undefined) {
     const percent = (a.bootstrapExceedanceRate * 100).toFixed(1);
+    const upperBound = Number.isFinite(a.bootstrapUpperBound95)
+      ? (a.bootstrapUpperBound95 * 100).toFixed(1) + "%"
+      : "unavailable";
     const blockDetail = (a.bootstrapBlockResults || []).map((item) =>
       item.blockLengthSamples + "-sample block (~" + number(item.approximateSpanDays, 3) +
-      " d): " + item.exceedances + "/" + item.surrogates
+      " d): " + item.exceedances + "/" + item.surrogates +
+      " exceedances, upper bound " + number(item.familyWiseUpperBound95 * 100, 1) + "%"
     ).join(", ");
-    notes.push("Moving-block residual bootstrap exceedance rate (not a formal false-alarm probability): conservative maximum " + percent + "% (" +
-      blockDetail + "; " + a.bootstrapTotalSurrogates + " total surrogates). Blocks use sampled observations (stride " + a.bootstrapSampleStride + ") and preserve local correlations within each observing segment; this is not a calibrated false-alarm probability.");
+    notes.push("Moving-block residual bootstrap exceedance rate (not a formal false-alarm probability): conservative maximum " + percent +
+      "%; 95% family-wise Wilson upper bound " + upperBound + " against a 5% screening threshold (" +
+      blockDetail + "; " + a.bootstrapTotalSurrogates + " total surrogates). Blocks use sampled observations (stride " +
+      a.bootstrapSampleStride + ") and include a scale tied to the longest searched period. This diagnostic cannot guarantee detection of long-lived stellar variability or non-stationary systematics.");
+    if (!a.bootstrapIsResolved) {
+      notes.push("Candidate screening withheld: only " + a.bootstrapSurrogatesPerBlock +
+        "/" + a.bootstrapRequiredSurrogatesPerBlock + " required surrogates per block scale were run.");
+    }
   }
   if (a) notes.push(a.hasRepeatedTransit
     ? "Repeated box-shaped dips were found. The BLS depth SNR is a ranking statistic; the moving-block residual bootstrap is a diagnostic, not a calibrated false-alarm probability."
@@ -176,7 +186,7 @@ async function analyze(points, fileName, metadata = null) {
       maxRefinementPeaks: 16,
       refinementSteps: 40,
       oversample: 5,
-      bootstrapTrialsPerBlock: metadata?.benchmark ? 0 : 24,
+      bootstrapTrialsPerBlock: metadata?.benchmark ? 0 : 127,
       bootstrapSeed: 20261222
     });
     if (analysisId !== state.analysisId) return;

@@ -218,7 +218,7 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
     minPeriodDays: 3.3,
     maxPeriodDays: 3.75,
     excludeFlagged: true,
-    bootstrapTrialsPerBlock: 24,
+    bootstrapTrialsPerBlock: 127,
     bootstrapSeed: 20261222
   });
   t.diagnostic("Scrambled Kepler-8 BLS result: " + JSON.stringify({
@@ -228,6 +228,8 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
     coverage: result.periodEventCoverage,
     opportunities: result.periodObservedOpportunities,
     bootstrapExceedanceRate: result.bootstrapExceedanceRate,
+    bootstrapUpperBound95: result.bootstrapUpperBound95,
+    bootstrapIsResolved: result.bootstrapIsResolved,
     periodGridLimited: result.periodGridLimited,
     candidate: result.candidate,
     depthPpm: result.depthPpm,
@@ -241,8 +243,8 @@ test("time-scrambled real Kepler data is a negative control, not a recovered pla
     "time scrambling must not recover the published Kepler-8 b period within five minutes; got " +
       result.periodDays + " d (" + periodErrorMinutes.toFixed(2) + " min error)");
   assert.ok(
-    result.bootstrapExceedanceRate === null || result.bootstrapExceedanceRate > 0.05,
-    "a scrambled time series must not produce a sufficiently small bootstrap exceedance rate"
+    result.bootstrapUpperBound95 === null || result.bootstrapUpperBound95 > 0.05,
+    "a scrambled time series must not pass the conservative family-wise 95% upper-bound threshold"
   );
   assert.equal(result.candidate, false,
     "candidate promotion must remain withheld when the bootstrap is unavailable or inconclusive");
@@ -270,13 +272,16 @@ test("block bootstrap preserves deterministic multi-scale null diagnostics", () 
   };
   const first = analyzeLightCurve(points, options);
   const second = analyzeLightCurve(points, options);
-  assert.equal(first.bootstrapMethod?.includes("Moving-block residual bootstrap"), true);
-  assert.deepEqual(first.bootstrapBlockLengths, [6, 12, 24]);
+  assert.match(first.bootstrapMethod || "", /moving-block residual bootstrap/i);
+  assert.deepEqual(first.bootstrapBlockLengths, [6, 24, 210]);
   assert.equal(first.bootstrapTotalSurrogates, 24);
   assert.ok(first.bootstrapExceedanceRate >= 1 / 9 && first.bootstrapExceedanceRate <= 1);
   assert.equal(first.bootstrapSurrogatesPerBlock, 8);
   assert.equal(first.candidate, false, "eight surrogates per scale cannot resolve a 5% screening threshold and must not promote a candidate");
   assert.equal(first.bootstrapResolution, 1 / 9);
+  assert.equal(first.bootstrapIsResolved, false);
+  assert.ok(first.bootstrapUpperBound95 > 0.05);
+  assert.ok(first.bootstrapBlockResults.every((item) => Number.isFinite(item.familyWiseUpperBound95)));
   assert.ok(first.bootstrapBlockResults.every((item) => item.surrogates === 8),
     "each tested block length must record its actual surrogate count");
   assert.equal(first.bootstrapExceedanceRate, second.bootstrapExceedanceRate);
