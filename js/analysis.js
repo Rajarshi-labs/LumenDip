@@ -77,17 +77,26 @@ function evaluatePeriod(points, weights, period, origin, bins, durationsHours, n
   const counts = new Uint32Array(bins);
   let totalY = 0, totalWeight = 0;
   for (let index = 0; index < points.length; index += 1) {
-    const phase = wrapPhase((points[index].time - origin) / period);
+    const elapsedCycles = (points[index].time - origin) / period;
+    const phase = wrapPhase(elapsedCycles);
     const bin = Math.min(bins - 1, Math.floor(phase * bins));
     const weight = weights[index];
     const weightedFlux = points[index].normalized * weight;
+    if (!Number.isFinite(elapsedCycles) || !Number.isFinite(phase) ||
+        !Number.isFinite(weight) || weight < 0 || !Number.isFinite(weightedFlux)) {
+      throw new RangeError("BLS phase or weighted flux exceeded the supported numeric range.");
+    }
     sums[bin] += weightedFlux;
     weightSums[bin] += weight;
     counts[bin] += 1;
     totalY += weightedFlux;
     totalWeight += weight;
+    if (!Number.isFinite(sums[bin]) || !Number.isFinite(weightSums[bin]) ||
+        !Number.isFinite(totalY) || !Number.isFinite(totalWeight)) {
+      throw new RangeError("BLS weighted accumulation exceeded the supported numeric range.");
+    }
   }
-  if (totalWeight <= 0) return null;
+  if (!(totalWeight > 0)) return null;
   const prefixY = new Float64Array(bins * 2 + 1);
   const prefixW = new Float64Array(bins * 2 + 1);
   const prefixN = new Uint32Array(bins * 2 + 1);
@@ -96,6 +105,9 @@ function evaluatePeriod(points, weights, period, origin, bins, durationsHours, n
     prefixY[i + 1] = prefixY[i] + sums[j];
     prefixW[i + 1] = prefixW[i] + weightSums[j];
     prefixN[i + 1] = prefixN[i] + counts[j];
+    if (!Number.isFinite(prefixY[i + 1]) || !Number.isFinite(prefixW[i + 1])) {
+      throw new RangeError("BLS phase-bin prefix sums exceeded the supported numeric range.");
+    }
   }
   let best = null;
   const maxDurationDays = period * 0.2;
@@ -117,6 +129,10 @@ function evaluatePeriod(points, weights, period, origin, bins, durationsHours, n
       if (!(depth > 0)) continue;
       const depthError = Math.sqrt(1 / inW + 1 / outW);
       const snr = depth / depthError;
+      if (!Number.isFinite(depth) || !(depthError > 0) ||
+          !Number.isFinite(depthError) || !Number.isFinite(snr)) {
+        throw new RangeError("BLS depth or uncertainty is outside the supported numeric range.");
+      }
       if (!best || snr > best.score) {
         const centerPhase = wrapPhase((start + width / 2) / bins);
         const effectiveDurationDays = width / bins * period;
@@ -140,11 +156,36 @@ function evaluatePeriod(points, weights, period, origin, bins, durationsHours, n
   }
   return best;
 }
+function optionalPositiveNumberOption(options, name) {
+  const raw = options?.[name];
+  if (raw === undefined || raw === null || (typeof raw === "string" && !raw.trim())) return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || !(value > 0)) {
+    throw new RangeError(`BLS ${name} must be a finite positive number.`);
+  }
+  return value;
+}
+
 function searchBoxLeastSquares(points, noise, baseline, options = {}) {
   const span = points[points.length - 1].time - points[0].time;
-  const cadenceDays = median(points.slice(1).map((point, index) => point.time - points[index].time).filter((gap) => gap > 0));
-  const minPeriod = Math.max(Number(options.minPeriodDays) || cadenceDays * 4, cadenceDays * 2.5);
-  const maxPeriod = Math.min(Number(options.maxPeriodDays) || Math.min(span / 2, 30), span / 2);
+  if (!(span > 0) || !Number.isFinite(span)) {
+    throw new RangeError("BLS requires a finite positive observation time span.");
+  }
+
+  const cadenceDays = median(points.slice(1)
+    .map((point, index) => point.time - points[index].time)
+    .filter((gap) => gap > 0 && Number.isFinite(gap)));
+  if (!(cadenceDays > 0) || !Number.isFinite(cadenceDays)) {
+    throw new RangeError("BLS requires a finite positive observation cadence.");
+  }
+
+  const requestedMinPeriod = optionalPositiveNumberOption(options, "minPeriodDays");
+  const requestedMaxPeriod = optionalPositiveNumberOption(options, "maxPeriodDays");
+  const minPeriod = Math.max(requestedMinPeriod ?? cadenceDays * 4, cadenceDays * 2.5);
+  const maxPeriod = Math.min(requestedMaxPeriod ?? Math.min(span / 2, 30), span / 2);
+  if (!Number.isFinite(minPeriod) || !Number.isFinite(maxPeriod)) {
+    throw new RangeError("BLS period limits are outside the supported numeric range.");
+  }
   if (!(maxPeriod > minPeriod) || span <= 0) {
     return {
       best: null, trialCount: 0, refinementTrialCount: 0, totalTrialCount: 0,
@@ -164,14 +205,25 @@ function searchBoxLeastSquares(points, noise, baseline, options = {}) {
   // Astropy's conservative BLS grid scales as min(duration) / baseline^2.
   // oversample here makes that frequency grid finer; the browser caps coarse
   // trials explicitly and reports the actual spacing whenever it is capped.
-  const oversample = Math.max(2, Number(options.oversample) || 5);
+  const requestedOversample = optionalPositiveNumberOption(options, "oversample");
+  const oversample = Math.max(2, requestedOversample ?? 5);
   const minimumDurationDays = minDurationHours / 24;
   const recommendedFrequencyStep = minimumDurationDays / (oversample * span * span);
-  const requestedTrials = Math.max(2, Math.ceil((highFrequency - lowFrequency) / recommendedFrequencyStep) + 1);
+  if (!(recommendedFrequencyStep > 0) || !Number.isFinite(recommendedFrequencyStep)) {
+    throw new RangeError("BLS frequency spacing is outside the supported numeric range for this observation baseline.");
+  }
+  const requestedTrialValue = Math.ceil((highFrequency - lowFrequency) / recommendedFrequencyStep) + 1;
+  if (!Number.isFinite(requestedTrialValue)) {
+    throw new RangeError("BLS requested frequency grid cannot be represented safely.");
+  }
+  const requestedTrials = Math.max(2, requestedTrialValue);
   const maxTrials = Math.max(64, Math.min(8000, Math.floor(Number(options.maxPeriodTrials) || 6000)));
   const trialCount = Math.min(requestedTrials, maxTrials);
   const gridLimited = requestedTrials > trialCount;
   const coarseFrequencyStep = (highFrequency - lowFrequency) / (trialCount - 1);
+  if (!(coarseFrequencyStep > 0) || !Number.isFinite(coarseFrequencyStep)) {
+    throw new RangeError("BLS coarse frequency spacing is outside the supported numeric range.");
+  }
   const evaluate = (frequency) => evaluatePeriod(points, weights, 1 / frequency, origin, bins, searchDurations, noise);
   const coarseResults = new Array(trialCount);
 
@@ -547,15 +599,26 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   const times = points.map((point) => point.time);
   const fluxes = points.map((point) => point.flux);
   const spanDays = times[times.length - 1] - times[0];
+  if (!(spanDays > 0) || !Number.isFinite(spanDays)) {
+    throw new RangeError("Observation times must span a finite, positive interval for period search.");
+  }
+
   const referenceFlux = quantile(fluxes, 0.75);
-  if (!Number.isFinite(referenceFlux) || referenceFlux === 0) {
-    throw new Error("The flux reference level is zero or invalid.");
+  if (!(referenceFlux > 0) || !Number.isFinite(referenceFlux)) {
+    throw new Error("The photometric reference flux must be finite and positive for transit analysis.");
   }
 
   for (const point of points) {
-    point.normalized = point.flux / referenceFlux;
-    point.normalizedError = Number.isFinite(point.error) && point.error > 0
+    const normalized = point.flux / referenceFlux;
+    if (!Number.isFinite(normalized)) {
+      throw new RangeError("Flux normalization produced a non-finite value; check the input flux scale and units.");
+    }
+    point.normalized = normalized;
+    const normalizedError = Number.isFinite(point.error) && point.error > 0
       ? point.error / Math.abs(referenceFlux)
+      : NaN;
+    point.normalizedError = Number.isFinite(normalizedError) && normalizedError > 0
+      ? normalizedError
       : null;
   }
 
@@ -567,6 +630,9 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   const noiseEstimate = estimateRobustNoise(normalizedFlux, normalizedErrors);
   const baseline = noiseEstimate.center;
   const robustNoise = noiseEstimate.sigma;
+  if (!Number.isFinite(baseline) || !(robustNoise > 0) || !Number.isFinite(robustNoise)) {
+    throw new RangeError("BLS requires a finite baseline and a finite positive noise estimate.");
+  }
 
   const searchStride = Math.max(1, Math.ceil(points.length / 12000));
   const searchPoints = searchStride === 1 ? points : points.filter((_, index) => index % searchStride === 0);
@@ -590,8 +656,8 @@ export function analyzeLightCurve(inputPoints, options = {}) {
 
   // Do not promote a signal when the red-noise diagnostic was skipped or
   // could not be estimated. Missing significance evidence is not a pass.
-  const candidate = hasRepeatedTransit && !search.gridLimited && snr >= 7.1 &&
-    binaryDiagnostics.flags.length === 0 &&
+  const candidate = hasRepeatedTransit && !search.gridLimited && !search.refinementGridLimited &&
+    snr >= 7.1 && binaryDiagnostics.flags.length === 0 &&
     Boolean(nullDiagnostic) && nullDiagnostic.sufficientSurrogates &&
     nullDiagnostic.upperBound95 <= BOOTSTRAP_SCREENING_THRESHOLD;
   const stellarRadiusSolar = Math.max(0.05, Number(options.stellarRadiusSolar) || 1);
@@ -644,6 +710,7 @@ export function analyzeLightCurve(inputPoints, options = {}) {
       ? "Possible eclipsing-binary signature — do not treat as a planet candidate" :
       candidate ? "Promising periodic transit signal — independent vetting required" :
       hasRepeatedTransit && search.gridLimited ? "Period-search grid was capped; candidate screening is withheld until the search range or trial budget is refined" :
+      hasRepeatedTransit && search.refinementGridLimited ? "Local period-peak refinement did not reach the requested frequency spacing; candidate screening is withheld" :
       hasRepeatedTransit && nullDiagnostic &&
         (!nullDiagnostic.sufficientSurrogates || nullDiagnostic.upperBound95 > BOOTSTRAP_SCREENING_THRESHOLD)
         ? "Periodic dip found, but the red-noise bootstrap upper confidence bound is not below the 5% screening threshold" :
