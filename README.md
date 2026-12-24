@@ -41,6 +41,21 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 
 Run `node scripts/test-tesscut-live.js` with Node 22 or newer and an internet connection to query the public MAST TESSCut service, download the documented Pi Mensae Sector 1 20×20-pixel cutout, parse its real FITS pixel table, construct a WCS-centred source aperture, and validate background-subtracted cadences and uncertainty propagation. This check is separate from the offline unit suite because it depends on MAST availability and network access. The same check runs in the dedicated `.github/workflows/tesscut-live.yml` workflow; it requires no API key or secret.
 
+### Broader multi-mission live archive validation
+
+Run `npm run test:live` with Node 22 or newer and an internet connection to exercise additional public mission products that are not bundled in the repository. The dedicated `.github/workflows/multi-mission-live.yml` workflow runs this check manually and weekly; it uses anonymous public MAST access and requires no API key or secret.
+
+The live check covers four complementary paths:
+
+- **K2 Campaign 12:** downloads the official TRAPPIST-1 / EPIC 246199087 long-cadence PDCSAP FITS product, checks its quality column and barycentric time reference, and parses the real binary table.
+- **TESS SPOC, two sectors:** downloads the 2-minute Pi Mensae / TIC 261136679 PDCSAP light curves from Sectors 1 and 4, checks TDB/BJD provenance and quality metadata, combines the observations, and tests recovery of the published 6.267852-day Pi Mensae c period.
+- **TESS negative control:** permutes the observed Pi Mensae flux values while retaining the timestamps and requires the scrambled series not to recover the known period.
+- **TESSCut, two targets:** downloads Pi Mensae pixel cutouts from Sectors 1 and 4 and a WASP-126 / TIC 25155310 cutout from an available sector; parses the FITS pixel tables and verifies WCS-centred source apertures, positive background-subtracted fluxes, uncertainty values, QUALITY filtering and BJD(TDB) metadata.
+
+The K2 example product follows the [STScI K2 light-curve tutorial](https://spacetelescope.github.io/mast_notebooks/notebooks/K2/Lightcurve/Lightcurve.html). Pi Mensae's multi-sector coverage and TESS SPOC products are documented by the [NASA TESS Science Support Center](https://heasarc.gsfc.nasa.gov/docs/tess/HowToFindAnExoplanet-UserVersion.html); the independent Pi Mensae c reference period is 6.267852 days ([NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/pi%20Men%20c)). The second TESSCut target's TIC coordinates are published by [ExoFOP-TESS](https://exofop.ipac.caltech.edu/tess/target.php?id=25155310).
+
+This is a live integration and target-level regression check, not a mission-wide completeness study. MAST may revise, reprocess, or retire products; a remote outage should be distinguished from an offline unit-test regression. The period interval is intentionally narrow around a known ephemeris, so this does not demonstrate blind discovery of Pi Mensae c.
+
 ### Red-noise bootstrap diagnostic
 
 When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks independently within uninterrupted observing segments. The tested scales include 6- and 24-sample blocks plus a third block length tied to the maximum searched period (capped at one quarter of the sampled data length). Each surrogate is searched over the same coarse period grid, phase bins and refinement settings as the observed bootstrap statistic. The browser runs **127 surrogates per scale** (normally 381 total); the plus-one exceedance estimate has a per-scale resolution of 1/128 (0.78%). For datasets above the bootstrap point limit, the sampled series is uniformly downsampled and the result records that stride; block lengths are then in sampled-observation units, not raw mission cadences.
@@ -104,7 +119,7 @@ npm test runs JavaScript syntax checks and Node regression tests covering:
 - FITS scalar science fields with auxiliary vector/text columns, TSCAL/TZERO/TNULL, TIMEZERO, BJD/JD/MJD references, column-specific time units, TDB provenance and truncated-HDU rejection.
 - Real-noise injection recovery across a 16-case period/depth/duration matrix with a Wilson interval, eclipsing-binary odd/even and secondary-eclipse controls, a 127-surrogate-per-scale time-scrambled negative control, and candidate-screening safeguards.
 - Worker lifecycle, superseded-request cancellation, local fallback cancellation and MAST request-race handling.
-- MAST observation/product and streamed-download contracts; TESSCut sector/cutout requests, ZIP decompression and integrity checks, WCS-centred source apertures, local and pipeline background subtraction, uncertainty propagation, and real-data checks; NASA KIC/TIC/TOI and named-system alias lookup; PSCompPars host/planet queries; Gaia DR3 cone-search request/response contracts, coordinate limits, lossless 64-bit source IDs, timeout and cancellation.
+- MAST observation/product and streamed-download contracts; live K2 Campaign 12 and multi-sector TESS SPOC FITS parsing; TESS time-scrambled negative control; multi-target, multi-sector TESSCut WCS apertures, local background subtraction and uncertainty propagation; NASA KIC/TIC/TOI and named-system alias lookup; PSCompPars host/planet queries; Gaia DR3 cone-search request/response contracts, coordinate limits, lossless 64-bit source IDs, timeout and cancellation.
 - Main-page asset wiring and named-target browser workflow, including KIC-alias fallback and Gaia catalog enrichment.
 
 npm run test:e2e runs Playwright Chromium checks covering page load, background-worker demo analysis, real Kepler-10 Q6 and Kepler-8 Q1 benchmark loading, manual CSV upload, a mocked MAST → FITS → quality-filtered import, Exoplanet Archive rendering, rapid dataset switching/cancellation, BJD(TDB) provenance display, and mobile layout overflow.
