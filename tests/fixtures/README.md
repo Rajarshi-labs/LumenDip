@@ -62,7 +62,9 @@ The product path and FITS layout follow the [STScI K2 light-curve tutorial](http
 - **Sector 4 product:** `tess2018292075959-s0004-0000000261136679-0124-s_lc.fits`
 - **MAST access:** anonymous `mast:TESS/product/<filename>` downloads via the public MAST Download API.
 - **Reference period:** 6.267852 days.
-- **Validation:** FITS quality handling and TDB/BJD metadata; combined-sector period recovery; time-scrambled negative control.
+- **Validation:** FITS quality handling and TDB/BJD metadata; raw-data BLS diagnostics; a 1,000-ppm, four-hour period-known injection into the combined real cadence/noise samples; and a time-scrambled injection negative control.
+
+The raw unmodified two-sector light curve is analyzed separately and is not assumed to recover the catalogued planet. The injection/recovery regression measures signal sensitivity on these exact observation windows/noise samples; it is not evidence that the raw data independently detect or confirm Pi Mensae c.
 
 The target's multi-sector TESS coverage and SPOC light-curve products are demonstrated in the [NASA TESS Science Support Center tutorial](https://heasarc.gsfc.nasa.gov/docs/tess/HowToFindAnExoplanet-UserVersion.html). The reference ephemeris is from the [NASA Exoplanet Archive Pi Mensae c overview](https://exoplanetarchive.ipac.caltech.edu/overview/pi%20Men%20c).
 
