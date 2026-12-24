@@ -78,9 +78,13 @@ export function parseLightCurve(input, options = {}) {
     if (!hasExplicitErrorColumn && errorMatch >= 0) errorIndex = errorMatch;
     if (!hasExplicitQualityColumn && qualityMatch >= 0) qualityIndex = qualityMatch;
 
+    const isReservedNonFluxColumn = (header) =>
+      isUncertaintyColumn(header) || isTimeMetadata(header) ||
+      /^(?:quality|sap_quality|quality_flag|data_quality)$/.test(header) ||
+      timeAliases.includes(header);
     if (!hasExplicitFluxColumn && fluxMatch < 0 &&
-        isUncertaintyColumn(headers[fluxIndex] || "")) {
-      throw new Error("Could not identify a flux column; an uncertainty/error column cannot be used as the measured flux.");
+        isReservedNonFluxColumn(headers[fluxIndex] || "")) {
+      throw new Error("Could not identify a flux column; time, quality and uncertainty/error columns cannot be used as the measured flux.");
     }
     if (!hasExplicitTimeColumn && isTimeMetadata(headers[timeIndex] || "")) {
       throw new Error("Could not identify an observation time column; TIMEDEL/TIMECORR metadata is not a timestamp.");
