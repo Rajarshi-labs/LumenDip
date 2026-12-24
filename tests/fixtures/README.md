@@ -58,7 +58,9 @@ The product path and FITS layout follow the [STScI K2 light-curve tutorial](http
 ### TESS SPOC — Pi Mensae, Sectors 1 and 4
 
 - **Target:** Pi Mensae c host / TIC 261136679
-- **Products:** 2-minute SPOC PDCSAP light curves for Sectors 1 and 4, located through the anonymous MAST observation/product API.
+- **Sector 1 product:** `tess2018206045859-s0001-0000000261136679-0120-s_lc.fits`
+- **Sector 4 product:** `tess2018292075959-s0004-0000000261136679-0124-s_lc.fits`
+- **MAST access:** anonymous `mast:TESS/product/<filename>` downloads via the public MAST Download API.
 - **Reference period:** 6.267852 days.
 - **Validation:** FITS quality handling and TDB/BJD metadata; combined-sector period recovery; time-scrambled negative control.
 
