@@ -150,7 +150,7 @@ test("text parser refuses to treat an uncertainty-only column as measured flux",
   }
   assert.throws(
     () => parseLightCurve(rows.join("\n")),
-    /uncertainty\/error column cannot be used as the measured flux/
+    /time, quality and uncertainty\/error columns cannot be used as the measured flux/
   );
 });
 
