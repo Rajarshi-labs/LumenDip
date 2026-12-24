@@ -88,7 +88,7 @@ function makeScaledTimeFits() {
   return buffer;
 }
 
-function makeAuxiliaryColumnsFits() {
+function makeAuxiliaryColumnsFits(timeUnit = "d") {
   const primary = makeHeader([
     ["SIMPLE", true], ["BITPIX", 8], ["NAXIS", 0], ["EXTEND", true], ["BJDREFI", 2457000]
   ]);
@@ -98,7 +98,7 @@ function makeAuxiliaryColumnsFits() {
     ["XTENSION", "BINTABLE"], ["BITPIX", 8], ["NAXIS", 2], ["NAXIS1", rowLength],
     ["NAXIS2", count], ["PCOUNT", 0], ["GCOUNT", 1], ["TFIELDS", 6], ["EXTNAME", "LIGHTCURVE"],
     ["TTYPE1", "CHANNEL_NAME"], ["TFORM1", "4A"],
-    ["TTYPE2", "TIME"], ["TFORM2", "1D"], ["TUNIT2", "d"],
+    ["TTYPE2", "TIME"], ["TFORM2", "1D"], ["TUNIT2", timeUnit],
     ["TTYPE3", "AUX_VECTOR"], ["TFORM3", "3E"],
     ["TTYPE4", "PDCSAP_FLUX"], ["TFORM4", "1E"],
     ["TTYPE5", "PDCSAP_FLUX_ERR"], ["TFORM5", "1E"],
@@ -206,6 +206,25 @@ test("skips unrelated text and vector columns while reading scalar photometry fi
   assert.equal(parsed.points[0].time, 2457000);
   assert.equal(parsed.points[0].flux, 1);
   assert.equal(parsed.metadata.fluxColumn, "PDCSAP_FLUX");
+});
+
+test("accepts TESS descriptive BJD offset labels with an explicit days suffix", () => {
+  const parsed = parseFitsLightCurve(
+    makeAuxiliaryColumnsFits("BJD - 2457000, days"),
+    { excludeFlagged: false }
+  );
+  assert.equal(parsed.points.length, 12);
+  assert.equal(parsed.metadata.timeReferenceKind, "BJD");
+  assert.equal(parsed.metadata.timeUnit, "BJD days");
+  assert.equal(parsed.points[0].time, 2457000);
+  assert.ok(Math.abs(parsed.points[5].time - (2457000 + 0.1)) < 1e-10);
+});
+
+test("rejects a descriptive BJD day label that disagrees with the FITS reference", () => {
+  assert.throws(
+    () => parseFitsLightCurve(makeAuxiliaryColumnsFits("BJD - 2454833, days"), { excludeFlagged: false }),
+    /FITS TIME column label and BJD reference disagree/
+  );
 });
 
 test("honors TUNIT on the TIME column and MJDREF integer/fractional offsets", () => {

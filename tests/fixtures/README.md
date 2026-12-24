@@ -41,3 +41,39 @@ This is a target-level regression test on one quarter of pipeline-corrected PDCS
 The upstream preparation extracts `PDCSAP_FLUX`, applies `SAP_QUALITY == 0`, and normalizes by the positive median. The bundled FITS fixture preserves the primary MAST binary product. The automated regression independently verifies its checksum, recognized quality column, usable row count and period recovery.
 
 This second target tests another host star and another Kepler quarter. Like the Kepler-10 test, its search interval is provided from the known period; it is not a blind discovery test.
+
+## Additional live-validation datasets (not bundled)
+
+The multi-mission integration check downloads these public data products at run time rather than checking large mission files into the repository:
+
+### K2 Campaign 12 — TRAPPIST-1
+
+- **Target:** TRAPPIST-1 / EPIC 246199087
+- **Product:** `ktwo246199087-c12_llc.fits`
+- **Product URL:** [MAST public K2 archive](https://archive.stsci.edu/missions/k2/lightcurves/c12/246100000/99000/ktwo246199087-c12_llc.fits)
+- **Validation:** scalar TIME / PDCSAP_FLUX parsing, quality-column recognition, finite cadence count and BJD reference handling.
+
+The product path and FITS layout follow the [STScI K2 light-curve tutorial](https://spacetelescope.github.io/mast_notebooks/notebooks/K2/Lightcurve/Lightcurve.html). K2 data are not bundled or pinned by a local checksum in this live test, so the script records the filename and parsed metadata from the archive response.
+
+### TESS SPOC — Pi Mensae, Sectors 1 and 4
+
+- **Target:** Pi Mensae c host / TIC 261136679
+- **Sector 1 product:** `tess2018206045859-s0001-0000000261136679-0120-s_lc.fits`
+- **Sector 4 product:** `tess2018292075959-s0004-0000000261136679-0124-s_lc.fits`
+- **MAST access:** anonymous `mast:TESS/product/<filename>` downloads via the public MAST Download API.
+- **Reference period:** 6.267852 days.
+- **Validation:** FITS quality handling and TDB/BJD metadata; raw-data BLS diagnostics; a 1,500-ppm, four-hour period-known injection into the combined real cadence/noise samples; and a time-scrambled injection negative control.
+
+The raw unmodified two-sector light curve is analyzed separately and is not assumed to recover the catalogued planet. The injection/recovery regression measures signal sensitivity on these exact observation windows/noise samples; it is not evidence that the raw data independently detect or confirm Pi Mensae c.
+
+The target's multi-sector TESS coverage and SPOC light-curve products are demonstrated in the [NASA TESS Science Support Center tutorial](https://heasarc.gsfc.nasa.gov/docs/tess/HowToFindAnExoplanet-UserVersion.html). The reference ephemeris is from the [NASA Exoplanet Archive Pi Mensae c overview](https://exoplanetarchive.ipac.caltech.edu/overview/pi%20Men%20c).
+
+### TESSCut — Pi Mensae and WASP-126
+
+- **Pi Mensae:** TIC 261136679, Sectors 1 and 4, using WCS-centred 10×10-pixel cutouts.
+- **WASP-126:** TIC 25155310, using a 10×10-pixel cutout from an available sector.
+- **Validation:** actual FITS pixel-table parsing, sector provenance, target WCS location, circular source aperture, local off-aperture background, propagated uncertainty, quality flags and TDB timing.
+
+WASP-126 coordinates follow [ExoFOP-TESS TIC 25155310](https://exofop.ipac.caltech.edu/tess/target.php?id=25155310). The integration workflow records the actual sector and returned FITS filename at run time.
+
+These checks depend on live public archive responses and may fail during MAST outages, product reprocessing or data-release changes. They are intentionally separate from the offline regression suite. They are target/product integration checks, not a survey-completeness estimate, an independent confirmation pipeline, or blind planet discoveries.

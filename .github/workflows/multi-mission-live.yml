@@ -1,0 +1,31 @@
+name: Multi-mission real-data validation
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+  push:
+    branches: [main, "test/**"]
+    paths:
+      - "js/analysis.js"
+      - "js/fits.js"
+      - "js/mast.js"
+      - "js/tesscut.js"
+      - "scripts/test-multi-mission-live.js"
+      - ".github/workflows/multi-mission-live.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  live-archive-validation:
+    name: K2, TESS SPOC and multi-target TESSCut
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run anonymous MAST multi-mission validation
+        run: node scripts/test-multi-mission-live.js
