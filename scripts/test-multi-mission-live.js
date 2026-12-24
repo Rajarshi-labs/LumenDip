@@ -36,11 +36,6 @@ const K2_TARGET = {
   campaign: 12
 };
 
-function sectorFromFilename(value) {
-  const match = String(value || "").match(/(?:^|[-_])s0*(\d{1,3})(?:[-_]|$)/i);
-  return match ? Number(match[1]) : null;
-}
-
 function shuffle(values, seed = 20261224) {
   const copy = [...values];
   let state = seed >>> 0;
