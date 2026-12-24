@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  downloadMastProduct,
-  readBoundedResponseBody
-} from "../js/mast.js";
+import { readBoundedResponseBody } from "../js/mast.js";
 import {
   searchTessCutSectors,
   downloadTessCutCutout
@@ -51,7 +48,21 @@ function shuffle(values, seed = 20261224) {
 }
 
 async function downloadAndParse(product, label) {
-  const buffer = await downloadMastProduct(product, undefined, DOWNLOAD);
+  const downloadUrl = new URL("https://mast.stsci.edu/api/v0.1/Download/file");
+  downloadUrl.searchParams.set("uri", product.dataURI);
+  const response = await fetch(downloadUrl, {
+    method: "GET",
+    redirect: "follow",
+    headers: { Accept: "application/fits, application/octet-stream" },
+    signal: AbortSignal.timeout(DOWNLOAD.timeoutMs)
+  });
+  assert.ok(response.ok, label + " MAST download failed with HTTP " + response.status + ".");
+  const rawContentLength = response.headers.get("content-length");
+  const contentLength = rawContentLength === null ? NaN : Number(rawContentLength);
+  assert.ok(!Number.isFinite(contentLength) || contentLength <= DOWNLOAD.maxBytes,
+    label + " exceeds the configured 100 MB import limit.");
+  const buffer = await readBoundedResponseBody(response, DOWNLOAD.maxBytes);
+  assert.ok(buffer.byteLength >= 2880, label + " returned an undersized FITS file.");
   const parsed = parseFitsLightCurve(buffer, {
     excludeFlagged: false,
     fileName: product.productFilename
