@@ -48,7 +48,7 @@ Run `npm run test:live` with Node 22 or newer and an internet connection to exer
 The live check covers four complementary paths:
 
 - **K2 Campaign 12:** downloads the official TRAPPIST-1 / EPIC 246199087 long-cadence PDCSAP FITS product, checks its quality column and barycentric time reference, and parses the real binary table.
-- **TESS SPOC, two sectors:** downloads the 2-minute Pi Mensae / TIC 261136679 PDCSAP light curves from Sectors 1 and 4, checks TDB/BJD provenance and quality metadata, combines the observations, and tests recovery of the published 6.267852-day Pi Mensae c period.
+- **TESS SPOC, two sectors:** downloads the documented 2-minute Pi Mensae / TIC 261136679 PDCSAP products directly from MAST using their exact sector-specific product URIs (Sectors 1 and 4), checks TDB/BJD provenance and quality metadata, combines the observations, and tests recovery of the published 6.267852-day Pi Mensae c period.
 - **TESS negative control:** permutes the observed Pi Mensae flux values while retaining the timestamps and requires the scrambled series not to recover the known period.
 - **TESSCut, two targets:** downloads Pi Mensae pixel cutouts from Sectors 1 and 4 and a WASP-126 / TIC 25155310 cutout from an available sector; parses the FITS pixel tables and verifies WCS-centred source apertures, positive background-subtracted fluxes, uncertainty values, QUALITY filtering and BJD(TDB) metadata.
 
