@@ -20,26 +20,82 @@ export function parseLightCurve(input, options = {}) {
   const numeric = (value) => value !== undefined && value !== null && value !== "" && Number.isFinite(Number(value));
   const normalizeHeader = (value) => String(value || "").toLowerCase().replace(/[\s-]+/g, "_");
 
-  let timeIndex = Number.isInteger(options.timeColumn) ? options.timeColumn : 0;
-  let fluxIndex = Number.isInteger(options.fluxColumn) ? options.fluxColumn : 1;
-  let errorIndex = Number.isInteger(options.errorColumn) ? options.errorColumn : -1;
-  let qualityIndex = Number.isInteger(options.qualityColumn) ? options.qualityColumn : -1;
+  const hasExplicitTimeColumn = Number.isInteger(options.timeColumn);
+  const hasExplicitFluxColumn = Number.isInteger(options.fluxColumn);
+  const hasExplicitErrorColumn = Number.isInteger(options.errorColumn);
+  const hasExplicitQualityColumn = Number.isInteger(options.qualityColumn);
+  let timeIndex = hasExplicitTimeColumn ? options.timeColumn : 0;
+  let fluxIndex = hasExplicitFluxColumn ? options.fluxColumn : 1;
+  let errorIndex = hasExplicitErrorColumn ? options.errorColumn : -1;
+  let qualityIndex = hasExplicitQualityColumn ? options.qualityColumn : -1;
   let start = 0;
   if (!numeric(first[timeIndex]) || !numeric(first[fluxIndex])) {
     const headers = first.map(normalizeHeader);
-    const timeMatch = headers.findIndex((header) => /^(time|t|bjd|jd|btjd|time_bjd|time_btjd)$/.test(header) || header.includes("time"));
-    const fluxMatch = headers.findIndex((header) => /(^|_)(pdcsap_flux|sap_flux|relative_flux|flux|brightness|relative_intensity)($|_)/.test(header));
-    const errorMatch = headers.findIndex((header) => /flux_err|flux_error|uncertainty|sigma/.test(header));
-    const qualityMatch = headers.findIndex((header) => /^(quality|sap_quality|quality_flag|data_quality)$/.test(header));
-    if (timeMatch >= 0) timeIndex = timeMatch;
-    if (fluxMatch >= 0) fluxIndex = fluxMatch;
-    if (errorMatch >= 0) errorIndex = errorMatch;
-    if (qualityMatch >= 0) qualityIndex = qualityMatch;
+    const findPriority = (aliases) => {
+      for (const alias of aliases) {
+        const index = headers.indexOf(alias);
+        if (index >= 0) return index;
+      }
+      return -1;
+    };
+    const isTimeMetadata = (header) =>
+      /^(timedel|timepixr|timecorr|timeunit|timesys|timeref|timezero|timebary|barycorr)$/.test(header);
+    const isUncertaintyColumn = (header) =>
+      /(?:^|_)(?:err|error|uncertainty|sigma)(?:_|$)/.test(header) ||
+      /^(?:pdcsap_flux|sap_flux|flux)_(?:err|error)$/.test(header);
+    const timeAliases = [
+      "time", "bjd_tdb", "btjd_tdb", "time_bjd", "time_btjd",
+      "bjd", "btjd", "jd", "t"
+    ];
+    const fluxAliases = [
+      "pdcsap_flux", "sap_flux", "relative_flux", "flux",
+      "brightness", "relative_intensity"
+    ];
+    const errorAliases = [
+      "pdcsap_flux_err", "sap_flux_err", "flux_err",
+      "flux_error", "uncertainty", "sigma"
+    ];
+    const qualityAliases = ["quality", "sap_quality", "quality_flag", "data_quality"];
+
+    const timeMatch = findPriority(timeAliases) >= 0
+      ? findPriority(timeAliases)
+      : headers.findIndex((header) =>
+          !isTimeMetadata(header) &&
+          (header.includes("time") || /^(?:bjd|btjd|jd)(?:_|$)/.test(header)));
+    const exactFluxMatch = findPriority(fluxAliases);
+    const fluxMatch = exactFluxMatch >= 0
+      ? exactFluxMatch
+      : headers.findIndex((header) =>
+          !isUncertaintyColumn(header) &&
+          /(^|_)(?:pdcsap_flux|sap_flux|relative_flux|flux|brightness|relative_intensity)($|_)/.test(header));
+    const errorMatch = findPriority(errorAliases) >= 0
+      ? findPriority(errorAliases)
+      : headers.findIndex((header) => isUncertaintyColumn(header));
+    const qualityMatch = findPriority(qualityAliases);
+
+    if (!hasExplicitTimeColumn && timeMatch >= 0) timeIndex = timeMatch;
+    if (!hasExplicitFluxColumn && fluxMatch >= 0) fluxIndex = fluxMatch;
+    if (!hasExplicitErrorColumn && errorMatch >= 0) errorIndex = errorMatch;
+    if (!hasExplicitQualityColumn && qualityMatch >= 0) qualityIndex = qualityMatch;
+
+    const isReservedNonFluxColumn = (header) =>
+      isUncertaintyColumn(header) || isTimeMetadata(header) ||
+      /^(?:quality|sap_quality|quality_flag|data_quality)$/.test(header) ||
+      timeAliases.includes(header);
+    if (!hasExplicitFluxColumn && fluxMatch < 0 &&
+        isReservedNonFluxColumn(headers[fluxIndex] || "")) {
+      throw new Error("Could not identify a flux column; time, quality and uncertainty/error columns cannot be used as the measured flux.");
+    }
+    if (!hasExplicitTimeColumn && isTimeMetadata(headers[timeIndex] || "")) {
+      throw new Error("Could not identify an observation time column; TIMEDEL/TIMECORR metadata is not a timestamp.");
+    }
     start = 1;
   }
 
-  if (timeIndex === fluxIndex || timeIndex < 0 || fluxIndex < 0) {
-    throw new Error("The time and flux columns must be different valid columns.");
+  if (timeIndex === fluxIndex || timeIndex < 0 || fluxIndex < 0 ||
+      timeIndex >= first.length || fluxIndex >= first.length ||
+      (errorIndex >= first.length) || (qualityIndex >= first.length)) {
+    throw new Error("The selected time, flux, error and quality columns must be valid columns in the input.");
   }
   const points = [];
   for (let row = start; row < rows.length; row += 1) {

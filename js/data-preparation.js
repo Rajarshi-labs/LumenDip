@@ -23,31 +23,6 @@ function mergeQuality(left, right) {
   return ((a ?? 0) | (b ?? 0)) >>> 0;
 }
 
-function mergeDuplicate(previous, next) {
-  const previousError = validUncertainty(previous.error);
-  const nextError = validUncertainty(next.error);
-  let flux;
-  let error = null;
-
-  if (previousError && nextError) {
-    const previousWeight = 1 / (previousError * previousError);
-    const nextWeight = 1 / (nextError * nextError);
-    flux = (previous.flux * previousWeight + next.flux * nextWeight) / (previousWeight + nextWeight);
-    error = Math.sqrt(1 / (previousWeight + nextWeight));
-  } else {
-    // Do not mix inverse-variance and unit weights: if any duplicate has no
-    // usable uncertainty, use an unweighted mean and mark the merged error
-    // unknown rather than inventing a precision.
-    flux = (previous.flux + next.flux) / 2;
-  }
-
-  return {
-    ...previous,
-    flux,
-    error,
-    quality: mergeQuality(previous.quality, next.quality)
-  };
-}
 
 export function prepareLightCurve(inputPoints, options = {}) {
   if (!Array.isArray(inputPoints)) throw new Error("Observations must be supplied as an array.");
@@ -100,17 +75,56 @@ export function prepareLightCurve(inputPoints, options = {}) {
     const allHaveErrors = group.every((point) => point.error !== null);
     let flux;
     let error = null;
+    // Normalize fluxes by their largest absolute value before summing.
+    // This keeps a valid weighted or arithmetic mean finite even when the
+    // raw finite flux values would overflow if added directly.
+    let fluxScale = 0;
+    for (const point of group) fluxScale = Math.max(fluxScale, Math.abs(point.flux));
+    if (!(fluxScale > 0) || !Number.isFinite(fluxScale)) {
+      throw new RangeError("Duplicate cadence merge requires finite non-zero flux values.");
+    }
+
+    let weights;
     if (allHaveErrors) {
       // Scale inverse-variance weights by the smallest quoted uncertainty.
-      // The ratios are <= 1, avoiding overflow from 1/error² for tiny finite
-      // error bars while preserving the exact weighted-mean result.
-      const minimumError = Math.min(...group.map((point) => point.error));
-      const weights = group.map((point) => (minimumError / point.error) ** 2);
+      // Ratios are <= 1, avoiding overflow from 1/error² for tiny error bars.
+      let minimumError = Infinity;
+      for (const point of group) minimumError = Math.min(minimumError, point.error);
+      weights = group.map((point) => (minimumError / point.error) ** 2);
       const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
-      flux = group.reduce((sum, point, index) => sum + point.flux * weights[index], 0) / totalWeight;
-      error = minimumError / Math.sqrt(totalWeight);
+      let weightedScaledFlux = 0;
+      let compensation = 0;
+      for (let index = 0; index < group.length; index += 1) {
+        const term = (group[index].flux / fluxScale) * weights[index];
+        const corrected = term - compensation;
+        const next = weightedScaledFlux + corrected;
+        compensation = (next - weightedScaledFlux) - corrected;
+        weightedScaledFlux = next;
+      }
+      const normalizedMean = weightedScaledFlux / totalWeight;
+      if (!Number.isFinite(normalizedMean) || !(totalWeight > 0) || !Number.isFinite(totalWeight)) {
+        throw new RangeError("Duplicate cadence weighted mean exceeded the supported numeric range.");
+      }
+      flux = Math.max(-1, Math.min(1, normalizedMean)) * fluxScale;
+      const mergedError = minimumError / Math.sqrt(totalWeight);
+      error = Number.isFinite(mergedError) && mergedError > 0 ? mergedError : null;
     } else {
-      flux = group.reduce((sum, point) => sum + point.flux, 0) / group.length;
+      let scaledSum = 0;
+      let compensation = 0;
+      for (const point of group) {
+        const corrected = point.flux / fluxScale - compensation;
+        const next = scaledSum + corrected;
+        compensation = (next - scaledSum) - corrected;
+        scaledSum = next;
+      }
+      const normalizedMean = scaledSum / group.length;
+      if (!Number.isFinite(normalizedMean)) {
+        throw new RangeError("Duplicate cadence arithmetic mean exceeded the supported numeric range.");
+      }
+      flux = Math.max(-1, Math.min(1, normalizedMean)) * fluxScale;
+    }
+    if (!Number.isFinite(flux)) {
+      throw new RangeError("Duplicate cadence merge produced a non-finite mean flux.");
     }
     const quality = group.reduce((flags, point) => mergeQuality(flags, point.quality), null);
     return { ...group[0], flux, error, quality };
