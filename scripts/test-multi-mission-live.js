@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import {
-  searchMastLightCurves,
-  getMastLightCurveProducts,
   downloadMastProduct,
   readBoundedResponseBody
 } from "../js/mast.js";
@@ -22,7 +20,6 @@ const REQUEST = { timeoutMs: 60_000 };
 const DOWNLOAD = { timeoutMs: 90_000, maxBytes: 100 * 1024 * 1024 };
 const PI_MEN = {
   name: "Pi Mensae (TIC 261136679)",
-  target: "TIC 261136679",
   ra: 84.2911879979852,
   dec: -80.4691197969941,
   sectors: [1, 4],
@@ -56,37 +53,6 @@ function shuffle(values, seed = 20261224) {
     [copy[index], copy[other]] = [copy[other], copy[index]];
   }
   return copy;
-}
-
-async function loadProductsForTarget(target, mission) {
-  return searchMastLightCurves(target, mission, undefined, REQUEST);
-}
-
-async function findLightCurveProduct(target, mission, predicate, shouldStop = () => false) {
-  const observations = await loadProductsForTarget(target, mission);
-  const observationProductPairs = [];
-  for (const observation of observations) {
-    let products;
-    try {
-      products = await getMastLightCurveProducts(observation, undefined, REQUEST);
-    } catch (error) {
-      // CAOM target searches can include time-series observation rows whose
-      // product list has no downloadable FITS light curve (for example, an
-      // auxiliary K2 observation). Skip only that expected condition; keep
-      // surfacing HTTP, timeout and malformed-response failures.
-      if (/no FITS light-curve product was listed/i.test(error?.message || "")) continue;
-      throw error;
-    }
-    for (const product of products) {
-      if (predicate(product, observation)) {
-        observationProductPairs.push({ observation, product });
-      }
-    }
-    // Stop once the requested coverage is satisfied; do not fetch product
-    // manifests for unrelated sectors/observations from the same target.
-    if (shouldStop(observationProductPairs)) break;
-  }
-  return observationProductPairs;
 }
 
 async function downloadAndParse(product, label) {
@@ -150,34 +116,35 @@ async function validateK2Campaign() {
 }
 
 async function validateTessSPOCMultiSector() {
-  const products = await findLightCurveProduct(
-    PI_MEN.target,
-    "TESS",
-    (product) => [1, 4].includes(sectorFromFilename(product.productFilename)) &&
-      /-0120-.*_lc\.fits$/i.test(product.productFilename || ""),
-    (matches) => PI_MEN.sectors.every((sector) =>
-      matches.some((item) => sectorFromFilename(item.product.productFilename) === sector))
-  );
-
-  const bySector = new Map();
-  for (const item of products) {
-    const sector = sectorFromFilename(item.product.productFilename);
-    if (!bySector.has(sector)) bySector.set(sector, item);
-  }
+  // MAST's target-search service can be intermittently slow. Use the official
+  // product URIs for the known SPOC 2-minute Pi Mensae files directly. Sector
+  // and product versions are explicit so the dataset remains reproducible.
+  const products = [
+    {
+      sector: 1,
+      filename: "tess2018206045859-s0001-0000000261136679-0120-s_lc.fits"
+    },
+    {
+      sector: 4,
+      filename: "tess2018292075959-s0004-0000000261136679-0124-s_lc.fits"
+    }
+  ];
 
   const parsedBySector = [];
-  for (const sector of PI_MEN.sectors) {
-    const item = bySector.get(sector);
-    assert.ok(item, "MAST did not return a 2-minute SPOC light curve for Pi Mensae Sector " + sector + ".");
-    const parsed = await downloadAndParse(item.product, "Pi Mensae TESS SPOC Sector " + sector);
+  for (const item of products) {
+    const product = {
+      dataURI: "mast:TESS/product/" + item.filename,
+      productFilename: item.filename
+    };
+    const parsed = await downloadAndParse(product, "Pi Mensae TESS SPOC Sector " + item.sector);
     assert.equal(parsed.metadata.mission, "TESS");
     assert.equal(parsed.metadata.fluxColumn, "PDCSAP_FLUX");
     assert.equal(parsed.metadata.timeSystem, "TDB");
     assert.ok(parsed.points.length >= 500,
-      "Pi Mensae Sector " + sector + " returned fewer than 500 finite light-curve cadences.");
+      "Pi Mensae Sector " + item.sector + " returned fewer than 500 finite light-curve cadences.");
     parsedBySector.push({
-      sector,
-      product: item.product.productFilename,
+      sector: item.sector,
+      product: item.filename,
       parsed
     });
   }
