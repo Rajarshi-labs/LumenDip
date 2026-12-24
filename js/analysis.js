@@ -77,17 +77,26 @@ function evaluatePeriod(points, weights, period, origin, bins, durationsHours, n
   const counts = new Uint32Array(bins);
   let totalY = 0, totalWeight = 0;
   for (let index = 0; index < points.length; index += 1) {
-    const phase = wrapPhase((points[index].time - origin) / period);
+    const elapsedCycles = (points[index].time - origin) / period;
+    const phase = wrapPhase(elapsedCycles);
     const bin = Math.min(bins - 1, Math.floor(phase * bins));
     const weight = weights[index];
     const weightedFlux = points[index].normalized * weight;
+    if (!Number.isFinite(elapsedCycles) || !Number.isFinite(phase) ||
+        !Number.isFinite(weight) || weight < 0 || !Number.isFinite(weightedFlux)) {
+      throw new RangeError("BLS phase or weighted flux exceeded the supported numeric range.");
+    }
     sums[bin] += weightedFlux;
     weightSums[bin] += weight;
     counts[bin] += 1;
     totalY += weightedFlux;
     totalWeight += weight;
+    if (!Number.isFinite(sums[bin]) || !Number.isFinite(weightSums[bin]) ||
+        !Number.isFinite(totalY) || !Number.isFinite(totalWeight)) {
+      throw new RangeError("BLS weighted accumulation exceeded the supported numeric range.");
+    }
   }
-  if (totalWeight <= 0) return null;
+  if (!(totalWeight > 0)) return null;
   const prefixY = new Float64Array(bins * 2 + 1);
   const prefixW = new Float64Array(bins * 2 + 1);
   const prefixN = new Uint32Array(bins * 2 + 1);
@@ -96,6 +105,9 @@ function evaluatePeriod(points, weights, period, origin, bins, durationsHours, n
     prefixY[i + 1] = prefixY[i] + sums[j];
     prefixW[i + 1] = prefixW[i] + weightSums[j];
     prefixN[i + 1] = prefixN[i] + counts[j];
+    if (!Number.isFinite(prefixY[i + 1]) || !Number.isFinite(prefixW[i + 1])) {
+      throw new RangeError("BLS phase-bin prefix sums exceeded the supported numeric range.");
+    }
   }
   let best = null;
   const maxDurationDays = period * 0.2;
@@ -117,6 +129,10 @@ function evaluatePeriod(points, weights, period, origin, bins, durationsHours, n
       if (!(depth > 0)) continue;
       const depthError = Math.sqrt(1 / inW + 1 / outW);
       const snr = depth / depthError;
+      if (!Number.isFinite(depth) || !(depthError > 0) ||
+          !Number.isFinite(depthError) || !Number.isFinite(snr)) {
+        throw new RangeError("BLS depth or uncertainty is outside the supported numeric range.");
+      }
       if (!best || snr > best.score) {
         const centerPhase = wrapPhase((start + width / 2) / bins);
         const effectiveDurationDays = width / bins * period;
