@@ -65,7 +65,17 @@ async function findLightCurveProduct(target, mission, predicate) {
   const observations = await loadProductsForTarget(target, mission);
   const observationProductPairs = [];
   for (const observation of observations) {
-    const products = await getMastLightCurveProducts(observation, undefined, REQUEST);
+    let products;
+    try {
+      products = await getMastLightCurveProducts(observation, undefined, REQUEST);
+    } catch (error) {
+      // CAOM target searches can include time-series observation rows whose
+      // product list has no downloadable FITS light curve (for example, an
+      // auxiliary K2 observation). Skip only that expected condition; keep
+      // surfacing HTTP, timeout and malformed-response failures.
+      if (/no FITS light-curve product was listed/i.test(error?.message || "")) continue;
+      throw error;
+    }
     for (const product of products) {
       if (predicate(product, observation)) {
         observationProductPairs.push({ observation, product });
