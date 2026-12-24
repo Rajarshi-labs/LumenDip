@@ -23,7 +23,7 @@ LumenDip is a browser-based exoplanet transit photometry explorer. It loads Kepl
 
 ### Public astronomy catalog integration
 
-- Searches the public Mikulski Archive for Space Telescopes (MAST) for Kepler, K2 and TESS time-series observations using a target name, KIC ID or TIC ID.
+- Searches the public Mikulski Archive for Space Telescopes (MAST) for Kepler, K2 and TESS time-series observations using a target name, KIC, TIC or EPIC ID. Numeric identifiers must include their catalog prefix; ambiguous bare numbers are rejected instead of being silently interpreted as the wrong mission's target.
 - Lists available FITS light-curve products and imports the selected product directly into the browser.
 - Requests MAST observation sky coordinates (`s_ra`, `s_dec`) so a returned observation can be cross-matched against the Gaia catalog.
 - Uses the NASA Exoplanet Archive System Aliases service to resolve named planets and host stars to their recognized system name and catalog aliases.
