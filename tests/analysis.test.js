@@ -184,6 +184,17 @@ test("analysis rejects non-finite flux normalization before entering BLS", () =>
   );
 });
 
+test("BLS fails clearly when finite flux values overflow weighted accumulation", () => {
+  const points = Array.from({ length: 30 }, (_, index) => ({
+    time: index * 0.1,
+    flux: index === 29 ? 1e308 : 1
+  }));
+  assert.throws(
+    () => analyzeLightCurve(points, { minPeriodDays: 0.5, maxPeriodDays: 1.5 }),
+    /BLS phase or weighted flux exceeded the supported numeric range/
+  );
+});
+
 test("BLS rejects invalid explicit period-grid and oversampling options", () => {
   const points = Array.from({ length: 300 }, (_, index) => ({
     time: index * 0.02,
