@@ -108,6 +108,47 @@ test("NASA Exoplanet Archive supports TIC-to-TOI lookup", async () => {
   assert.equal(result.rows[0].toi, 123.01);
 });
 
+test("MAST search supports explicit K2 EPIC identifiers", async () => {
+  const requests = [];
+  mockFetch(async (_url, init) => {
+    const body = JSON.parse(new URLSearchParams(init.body).get("request"));
+    requests.push(body);
+    return {
+      ok: true,
+      json: async () => ({
+        status: "COMPLETE",
+        data: [{ obsid: 246199087, obs_collection: "K2", target_name: "EPIC 246199087", dataproduct_type: "timeseries" }]
+      })
+    };
+  });
+  const results = await searchMastLightCurves("EPIC 246199087", "K2");
+  assert.equal(results.length, 1);
+  assert.equal(requests.length, 3);
+  assert.match(
+    requests[0].params.filters.find((filter) => filter.paramName === "target_name").freeText,
+    /EPIC 246199087/
+  );
+  assert.deepEqual(requests[0].params.filters.find((filter) => filter.paramName === "obs_collection").values, ["K2"]);
+});
+
+test("archive lookups reject ambiguous bare numeric identifiers before making network requests", async () => {
+  let requested = false;
+  mockFetch(async () => {
+    requested = true;
+    throw new Error("unexpected archive request");
+  });
+
+  await assert.rejects(
+    searchMastLightCurves("11904151", "KEPLER"),
+    /ambiguous without a catalog prefix.*KIC.*TIC.*EPIC/i
+  );
+  await assert.rejects(
+    searchExoplanetArchive("11904151"),
+    /ambiguous without a catalog prefix.*KIC.*TIC.*EPIC/i
+  );
+  assert.equal(requested, false);
+});
+
 
 test("NASA Exoplanet Archive resolves a named system and queries composite planet parameters", async () => {
   const requests = [];
