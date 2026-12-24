@@ -160,9 +160,13 @@ test("loads the analysis workspace and its local assets", async ({ page }) => {
 });
 
 test("demo dataset runs in the worker and populates period analysis", async ({ page }) => {
+  // The moving-block bootstrap now evaluates 381 surrogates. CI runners can
+  // vary materially in CPU speed, so wait for analysis completion rather than
+  // using the suite-wide 12-second assertion timeout.
+  test.setTimeout(90_000);
   await page.goto("/");
   await page.getByRole("button", { name: /LOAD SIMULATED DATA/ }).click();
-  await expect(page.locator("#point-count")).toHaveText("1,251");
+  await expect(page.locator("#point-count")).toHaveText("1,251", { timeout: 45_000 });
   await expect(page.locator("#period")).not.toHaveText("Not constrained");
   await expect(page.locator("#result-detail")).toContainText(/moving-block residual bootstrap exceedance rate/i, { timeout: 45_000 });
   await expect(page.locator("#result-detail")).toContainText(/95% family-wise Wilson upper bound/i);
