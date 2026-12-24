@@ -62,7 +62,7 @@ async function loadProductsForTarget(target, mission) {
   return searchMastLightCurves(target, mission, undefined, REQUEST);
 }
 
-async function findLightCurveProduct(target, mission, predicate) {
+async function findLightCurveProduct(target, mission, predicate, shouldStop = () => false) {
   const observations = await loadProductsForTarget(target, mission);
   const observationProductPairs = [];
   for (const observation of observations) {
@@ -82,6 +82,9 @@ async function findLightCurveProduct(target, mission, predicate) {
         observationProductPairs.push({ observation, product });
       }
     }
+    // Stop once the requested coverage is satisfied; do not fetch product
+    // manifests for unrelated sectors/observations from the same target.
+    if (shouldStop(observationProductPairs)) break;
   }
   return observationProductPairs;
 }
@@ -106,7 +109,11 @@ async function validateK2Campaign() {
   // target search can omit K2 products for this older EPIC target.
   const filename = "ktwo246199087-c12_llc.fits";
   const url = "https://archive.stsci.edu/missions/k2/lightcurves/c12/246100000/99000/" + filename;
-  const response = await fetch(url, { redirect: "follow", headers: { Accept: "application/fits, application/octet-stream" } });
+  const response = await fetch(url, {
+    redirect: "follow",
+    headers: { Accept: "application/fits, application/octet-stream" },
+    signal: AbortSignal.timeout(90_000)
+  });
   assert.ok(response.ok, "TRAPPIST-1 K2 Campaign 12 download failed with HTTP " + response.status + ".");
   const rawContentLength = response.headers.get("content-length");
   const contentLength = rawContentLength === null ? NaN : Number(rawContentLength);
@@ -147,7 +154,9 @@ async function validateTessSPOCMultiSector() {
     PI_MEN.target,
     "TESS",
     (product) => [1, 4].includes(sectorFromFilename(product.productFilename)) &&
-      /-0120-.*_lc\.fits$/i.test(product.productFilename || "")
+      /-0120-.*_lc\.fits$/i.test(product.productFilename || ""),
+    (matches) => PI_MEN.sectors.every((sector) =>
+      matches.some((item) => sectorFromFilename(item.product.productFilename) === sector))
   );
 
   const bySector = new Map();
@@ -310,9 +319,13 @@ async function validateTessCutTarget(target, requiredSectors = []) {
   };
 }
 
+process.stdout.write("Validating TRAPPIST-1 K2 Campaign 12 FITS…\n");
 const k2 = await validateK2Campaign();
+process.stdout.write("Validating Pi Mensae TESS SPOC Sectors 1 and 4…\n");
 const tessSpoc = await validateTessSPOCMultiSector();
+process.stdout.write("Validating Pi Mensae TESSCut Sectors 1 and 4…\n");
 const piMenCutouts = await validateTessCutTarget(PI_MEN, PI_MEN.sectors);
+process.stdout.write("Validating WASP-126 TESSCut…\n");
 const wasp126Cutout = await validateTessCutTarget(WASP_126);
 
 process.stdout.write(JSON.stringify({
