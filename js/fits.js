@@ -251,7 +251,7 @@ export function parseFitsLightCurve(buffer, options = {}) {
     // Some Kepler products use TUNITn as a legacy label ("BJD - 2454833")
     // rather than a pure physical unit. Treat only this exact day-based form
     // specially and verify that its offset agrees with the FITS time reference.
-    const descriptiveBjd = timeUnit.match(/^(?:bjd|jd)\s*-\s*(\d+(?:\.\d+)?)$/);
+    const descriptiveBjd = timeUnit.match(/^(?:bjd|jd)\s*-\s*(\d+(?:\.\d+)?)(?:\s*,\s*(?:d|day|days))?$/);
     if (descriptiveBjd) {
       const labelReference = Number(descriptiveBjd[1]);
       if (reference === 0) reference = labelReference;
