@@ -154,6 +154,17 @@ test("text parser refuses to treat an uncertainty-only column as measured flux",
   );
 });
 
+test("text parser refuses to treat a quality-only column as measured flux", () => {
+  const rows = ["TIME,QUALITY"];
+  for (let index = 0; index < 12; index += 1) {
+    rows.push(`${2457000 + index * 0.02},0`);
+  }
+  assert.throws(
+    () => parseLightCurve(rows.join("\n")),
+    /time, quality and uncertainty\/error columns cannot be used as the measured flux/
+  );
+});
+
 test("explicit text-parser column indexes take precedence over inferred header names", () => {
   const rows = ["TIME,BJD,FLUX_ERR,FLUX"];
   for (let index = 0; index < 12; index += 1) {
