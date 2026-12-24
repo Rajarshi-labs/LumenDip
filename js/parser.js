@@ -1,5 +1,16 @@
 // CSV/TSV/TXT/DAT photometry parser with NASA-style metadata columns.
 import { MAX_IMPORT_BYTES, resolveLightCurvePointLimit } from "./limits.js";
+
+function inferTimeOffsetDays(header) {
+  const normalized = String(header || "").toLowerCase().replace(/[()[\]]/g, "_");
+  if (/(^|_)btjd(?:_|$)/.test(normalized)) return 2457000;
+  if (/(^|_)bkjd(?:_|$)/.test(normalized)) return 2454833;
+  if (/(^|_)mjd(?:_|$)/.test(normalized)) return 2400000.5;
+
+  // Support explicit labels such as "BJD - 2457000" and "JD - 2400000.5".
+  const descriptiveOffset = normalized.match(/(?:^|_)(?:bjd|jd)_(\d+(?:\.\d+)?)(?=_|,|$)/);
+  return descriptiveOffset ? Number(descriptiveOffset[1]) : 0;
+}
 export function parseLightCurve(input, options = {}) {
   if (typeof input !== "string" || !input.trim()) throw new Error("The selected file is empty.");
   if (input.length > MAX_IMPORT_BYTES) throw new Error("Text light-curve input exceeds the 100 MB import limit.");
@@ -29,6 +40,13 @@ export function parseLightCurve(input, options = {}) {
   let errorIndex = hasExplicitErrorColumn ? options.errorColumn : -1;
   let qualityIndex = hasExplicitQualityColumn ? options.qualityColumn : -1;
   let start = 0;
+  let timeOffsetDays = null;
+  if (options.timeOffsetDays !== undefined && options.timeOffsetDays !== null) {
+    timeOffsetDays = Number(options.timeOffsetDays);
+    if (!Number.isFinite(timeOffsetDays)) {
+      throw new RangeError("The configured text time offset must be a finite number of days.");
+    }
+  }
   if (!numeric(first[timeIndex]) || !numeric(first[fluxIndex])) {
     const headers = first.map(normalizeHeader);
     const findPriority = (aliases) => {
@@ -44,8 +62,9 @@ export function parseLightCurve(input, options = {}) {
       /(?:^|_)(?:err|error|uncertainty|sigma)(?:_|$)/.test(header) ||
       /^(?:pdcsap_flux|sap_flux|flux)_(?:err|error)$/.test(header);
     const timeAliases = [
-      "time", "bjd_tdb", "btjd_tdb", "time_bjd", "time_btjd",
-      "bjd", "btjd", "jd", "t"
+      "time", "bjd_tdb", "btjd_tdb", "mjd_utc", "mjd_tdb",
+      "time_bjd", "time_btjd", "time_mjd", "time_bkjd",
+      "bjd", "btjd", "bkjd", "jd", "mjd", "t"
     ];
     const fluxAliases = [
       "pdcsap_flux", "sap_flux", "relative_flux", "flux",
@@ -61,7 +80,7 @@ export function parseLightCurve(input, options = {}) {
       ? findPriority(timeAliases)
       : headers.findIndex((header) =>
           !isTimeMetadata(header) &&
-          (header.includes("time") || /^(?:bjd|btjd|jd)(?:_|$)/.test(header)));
+          (header.includes("time") || /^(?:bjd|btjd|bkjd|jd|mjd)(?:_|$)/.test(header)));
     const exactFluxMatch = findPriority(fluxAliases);
     const fluxMatch = exactFluxMatch >= 0
       ? exactFluxMatch
@@ -77,6 +96,7 @@ export function parseLightCurve(input, options = {}) {
     if (!hasExplicitFluxColumn && fluxMatch >= 0) fluxIndex = fluxMatch;
     if (!hasExplicitErrorColumn && errorMatch >= 0) errorIndex = errorMatch;
     if (!hasExplicitQualityColumn && qualityMatch >= 0) qualityIndex = qualityMatch;
+    if (timeOffsetDays === null) timeOffsetDays = inferTimeOffsetDays(headers[timeIndex]);
 
     const isReservedNonFluxColumn = (header) =>
       isUncertaintyColumn(header) || isTimeMetadata(header) ||
@@ -103,9 +123,11 @@ export function parseLightCurve(input, options = {}) {
     const rawTime = cells[timeIndex]?.trim();
     const rawFlux = cells[fluxIndex]?.trim();
     if (!rawTime || !rawFlux) continue;
-    const time = Number(rawTime);
+    const rawTimeValue = Number(rawTime);
+    const time = rawTimeValue + (timeOffsetDays ?? 0);
     const flux = Number(rawFlux);
-    if (!Number.isFinite(time) || !Number.isFinite(flux) || flux === 0) continue;
+    if (!Number.isFinite(rawTimeValue) || !Number.isFinite(time) ||
+        !Number.isFinite(flux) || flux === 0) continue;
     const rawError = errorIndex >= 0 ? cells[errorIndex]?.trim() : "";
     let error = rawError ? Number(rawError) : null;
     if (!Number.isFinite(error) || error <= 0) error = null;
