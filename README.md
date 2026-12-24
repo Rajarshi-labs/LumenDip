@@ -43,9 +43,11 @@ Run `node scripts/test-tesscut-live.js` with Node 22 or newer and an internet co
 
 ### Red-noise bootstrap diagnostic
 
-When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks of 6, 12 and 24 sampled observations independently within uninterrupted observing segments. It searches each surrogate on the same coarse BLS grid and reports the **largest** small-sample-corrected exceedance rate across the three block lengths. The browser runs 24 surrogates per block length (72 in total); the per-scale resolution is 4%. For datasets above the bootstrap point limit, the sampled series is uniformly downsampled and the result records that stride; block lengths are then in sampled-observation units, not raw mission cadences.
+When the BLS search finds at least two apparent events, LumenDip can run a moving-block residual bootstrap. It first subtracts the best-fit box signal, then resamples contiguous residual blocks independently within uninterrupted observing segments. The tested scales include 6- and 24-sample blocks plus a third block length tied to the maximum searched period (capped at one quarter of the sampled data length). Each surrogate is searched over the same coarse period grid, phase bins and refinement settings as the observed bootstrap statistic. The browser runs **127 surrogates per scale** (normally 381 total); the plus-one exceedance estimate has a per-scale resolution of 1/128 (0.78%). For datasets above the bootstrap point limit, the sampled series is uniformly downsampled and the result records that stride; block lengths are then in sampled-observation units, not raw mission cadences.
 
-**This exceedance rate is not a calibrated false-alarm probability.** The block bootstrap preserves short-timescale correlation within the tested sampled-observation block lengths and keeps observing segments separate, but it cannot guarantee preservation of long-timescale stellar variability or all instrument systematics. Its result is a conservative diagnostic across three chosen block sizes, not a formal false-alarm probability. The 7.1σ screening threshold is also a heuristic. LumenDip withholds the candidate-screening label if the bootstrap is disabled, under-sampled or otherwise unavailable.
+The diagnostic reports a **95% family-wise Wilson upper confidence bound** for the largest exceedance rate across the tested block scales. Each scale's one-sided Wilson bound is adjusted for the number of scales, and the candidate-screening gate requires at least 127 surrogates per scale and an upper bound no greater than 5%. This makes finite-surrogate uncertainty visible and prevents a small number of simulations from being treated as a precise tail estimate.
+
+**This diagnostic is not a calibrated survey false-alarm probability.** It conditions on a fitted box, uses a reduced coarse BLS search for practical browser performance, and tests a finite set of residual-block scales. Moving-block resampling cannot guarantee preservation of long-lived stellar variability, evolving instrument systematics, or every non-stationary noise process. The 7.1σ screening threshold remains heuristic. LumenDip withholds the candidate-screening label if the bootstrap is disabled, has fewer than 127 surrogates per scale, or has an upper confidence bound above 5%.
 
 ### Real-data regression benchmarks
 
@@ -94,13 +96,13 @@ npm test runs JavaScript syntax checks and Node regression tests covering:
 - Canonical quality filtering before duplicate-cadence merging, bitmask-preserving quality aggregation and overflow-safe inverse-variance averaging.
 - Gaussian-noise calibration, full-sample robust MAD, one-sided outlier robustness and quoted-error floors.
 - Weighted BLS frequency grids, multiple local-peak refinement, phase-bin duration quantization and observed-event semantics.
-- Segment-preserving moving-block residual resampling, deterministic surrogate diagnostics, sampled-block units and finite resolution.
+- Segment-preserving moving-block residual resampling, period-range-aware block scales, deterministic surrogate diagnostics, plus-one exceedance estimates, Wilson upper confidence bounds, and candidate-gate handling for insufficient surrogate counts.
 - Gap-aware transit-protected detrending, out-of-transit window sizing, short-segment fallback and uncertainty propagation.
 - Circular quadratic-limb-darkened transit geometry, finite-exposure integration, geometric overlap benchmarks and physical parameter constraints.
 - Physical transit fitting, synthetic-parameter recovery, optimizer convergence and conditional covariance diagnostics.
 - Real Kepler-10 Q6 and Kepler-8 Q1 FITS checksums, quality filtering, period recovery and physical transit fitting.
 - FITS scalar science fields with auxiliary vector/text columns, TSCAL/TZERO/TNULL, TIMEZERO, BJD/JD/MJD references, column-specific time units, TDB provenance and truncated-HDU rejection.
-- Real-noise injection recovery across a 16-case period/depth/duration matrix with a Wilson interval, eclipsing-binary odd/even and secondary-eclipse controls, time-scrambled negative controls and candidate-screening safeguards.
+- Real-noise injection recovery across a 16-case period/depth/duration matrix with a Wilson interval, eclipsing-binary odd/even and secondary-eclipse controls, a 127-surrogate-per-scale time-scrambled negative control, and candidate-screening safeguards.
 - Worker lifecycle, superseded-request cancellation, local fallback cancellation and MAST request-race handling.
 - MAST observation/product and streamed-download contracts; TESSCut sector/cutout requests, ZIP decompression and integrity checks, WCS-centred source apertures, local and pipeline background subtraction, uncertainty propagation, and real-data checks; NASA KIC/TIC/TOI and named-system alias lookup; PSCompPars host/planet queries; Gaia DR3 cone-search request/response contracts, coordinate limits, lossless 64-bit source IDs, timeout and cancellation.
 - Main-page asset wiring and named-target browser workflow, including KIC-alias fallback and Gaia catalog enrichment.
@@ -165,8 +167,8 @@ The following components are present as research-prototyping tools, but require 
 - js/parser.js: CSV/TSV/TXT/DAT parser
 - js/fits.js: supported FITS binary-table reader
 - js/mast.js: MAST archive and NASA Exoplanet Archive requests
-- js/analysis.js: weighted phase-binned BLS, opt-in physical fitting entry point, multi-scale segment-preserving residual bootstrap and basic eclipsing-binary consistency checks
-- js/statistics.js: calibrated robust noise estimates and segment-preserving moving-block resampling
+- js/analysis.js: weighted phase-binned BLS, opt-in physical fitting entry point, period-range-aware residual-block bootstrap with family-wise confidence bounds, and basic eclipsing-binary consistency checks
+- js/statistics.js: calibrated robust noise estimates, Wilson confidence bounds, and segment-preserving moving-block resampling
 - js/data-preparation.js: canonical quality filtering, sorting and duplicate-cadence merging
 - js/detrend.js: opt-in gap-aware robust running-median detrending with optional transit protection
 - js/transit-model.js: numerical quadratic-limb-darkened circular-orbit transit model with finite-exposure integration
