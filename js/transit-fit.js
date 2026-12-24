@@ -268,6 +268,10 @@ function nelderMead(initial, steps, objective, options = {}) {
 }
 
 export function fitTransitModel(inputPoints, analysis, options = {}) {
+  if (!Array.isArray(inputPoints)) {
+    throw new Error("Transit fitting observations must be supplied as an array.");
+  }
+
   const periodDays = Number(options.periodDays ?? analysis?.periodDays);
   const epoch = Number(options.epoch ?? analysis?.epoch);
   const durationHours = Number(options.durationHours ?? analysis?.durationHours);
@@ -276,24 +280,57 @@ export function fitTransitModel(inputPoints, analysis, options = {}) {
   if (!(periodDays > 0) || !Number.isFinite(periodDays)) throw new Error("A valid BLS orbital period is required for transit fitting.");
   if (!Number.isFinite(epoch)) throw new Error("A valid BLS transit epoch is required for transit fitting.");
   if (!(durationHours > 0) || !Number.isFinite(durationHours)) throw new Error("A valid BLS transit duration is required for transit fitting.");
-  if (!(depthFraction > 0) || !Number.isFinite(depthFraction)) throw new Error("A valid transit depth is required for transit fitting.");
-
-  const referenceFlux = Number(analysis?.baselineFlux);
-  const robustNoise = Math.max(Number(analysis?.noisePpm) * 1e-6, 1e-7);
-  if (!(referenceFlux > 0)) throw new Error("Transit fitting requires a positive analysis reference flux.");
-
-  const points = (inputPoints || [])
-    .filter((point) => Number.isFinite(point.time) && Number.isFinite(point.flux))
-    .map((point) => ({
-      ...point,
-      normalized: Number.isFinite(point.normalized) ? point.normalized : point.flux / referenceFlux,
-      normalizedError: Number.isFinite(point.error) && point.error > 0
-        ? point.error / referenceFlux
-        : null
-    }))
-    .sort((a, b) => a.time - b.time);
+  if (!(depthFraction > 0) || !(depthFraction < 1) || !Number.isFinite(depthFraction)) {
+    throw new Error("Transit depth must be greater than zero and less than one for a physical planet-transit fit.");
+  }
 
   const durationDays = durationHours / 24;
+  if (!(durationDays < periodDays / 2)) {
+    throw new Error("Transit duration must be shorter than half the orbital period.");
+  }
+
+  const referenceFlux = Number(analysis?.baselineFlux);
+  if (!(referenceFlux > 0) || !Number.isFinite(referenceFlux)) {
+    throw new Error("Transit fitting requires a finite positive analysis reference flux.");
+  }
+  const noisePpm = Number(analysis?.noisePpm);
+  if (!(noisePpm > 0) || !Number.isFinite(noisePpm)) {
+    throw new Error("Transit fitting requires a finite positive robust noise estimate from the analysis.");
+  }
+  const robustNoise = Math.max(noisePpm * 1e-6, 1e-7);
+  if (!(robustNoise > 0) || !Number.isFinite(robustNoise)) {
+    throw new Error("The analysis noise estimate is outside the supported numeric range for transit fitting.");
+  }
+
+  const exposureDurationDays = options.exposureDurationDays === undefined ||
+      options.exposureDurationDays === null
+    ? 0
+    : Number(options.exposureDurationDays);
+  if (!(exposureDurationDays >= 0) || !Number.isFinite(exposureDurationDays)) {
+    throw new Error("Exposure duration must be finite and non-negative.");
+  }
+
+  const points = inputPoints
+    .filter((point) => point && typeof point === "object" &&
+      Number.isFinite(point.time) && Number.isFinite(point.flux))
+    .map((point) => {
+      const normalized = Number.isFinite(point.normalized)
+        ? point.normalized
+        : point.flux / referenceFlux;
+      const normalizedErrorValue = Number.isFinite(point.error) && point.error > 0
+        ? point.error / referenceFlux
+        : null;
+      return {
+        ...point,
+        normalized,
+        normalizedError: Number.isFinite(normalizedErrorValue) && normalizedErrorValue > 0
+          ? normalizedErrorValue
+          : null
+      };
+    })
+    .filter((point) => Number.isFinite(point.normalized))
+    .sort((a, b) => a.time - b.time);
+
   const maxPoints = Math.max(120, Math.min(2400, Math.floor(Number(options.maxFitPoints) || 900)));
   const selected = selectTransitWindows(points, periodDays, epoch, durationDays, maxPoints);
   if (selected.length < 20) {
@@ -306,10 +343,18 @@ export function fitTransitModel(inputPoints, analysis, options = {}) {
     const sigma = Math.max(point.normalizedError || 0, robustNoise);
     return 1 / (sigma * sigma);
   });
+  if (!weights.some((weight) => Number.isFinite(weight) && weight > 0)) {
+    throw new Error("Transit fitting cannot form finite positive weights; the supplied uncertainties are too large for this numeric range.");
+  }
+
   const limbDarkening = {
-    u1: Number.isFinite(Number(options.limbDarkeningU1)) ? Number(options.limbDarkeningU1) : 0.3,
-    u2: Number.isFinite(Number(options.limbDarkeningU2)) ? Number(options.limbDarkeningU2) : 0.2
+    u1: options.limbDarkeningU1 === undefined ? 0.3 : Number(options.limbDarkeningU1),
+    u2: options.limbDarkeningU2 === undefined ? 0.2 : Number(options.limbDarkeningU2)
   };
+  if (!Number.isFinite(limbDarkening.u1) || !Number.isFinite(limbDarkening.u2)) {
+    throw new Error("Limb-darkening coefficients must be finite numbers.");
+  }
+
   const radiusInitial = clamp(Math.sqrt(depthFraction), 0.005, 0.35);
   const impactInitial = clamp(Number(options.impactParameter) || 0.3, 0, 0.9);
   const scaledAInitial = clamp(
@@ -329,15 +374,27 @@ export function fitTransitModel(inputPoints, analysis, options = {}) {
   ];
   const fixed = {
     periodDays,
-    exposureDurationDays: Math.max(0, Number(options.exposureDurationDays) || 0),
+    exposureDurationDays,
     limbDarkening
   };
   const data = { times, fluxes, weights };
   fixed.durationDays = durationDays;
   fixed.noise = robustNoise;
+
+  // Validate the initial physical model before starting the optimizer. Invalid
+  // limb-darkening coefficients must not turn every objective evaluation into
+  // Infinity and fail later while assembling residuals.
+  validateTransitParameters(buildParameters(initial, periodDays, limbDarkening));
+
   const objective = (vector) => evaluateFit(vector, data, fixed, options).score;
   const optimized = nelderMead(initial, steps, objective, options);
   const evaluated = evaluateFit(optimized.vector, data, fixed, options);
+  if (!evaluated.parameters || !Array.isArray(evaluated.modelFlux) ||
+      !Number.isFinite(evaluated.score) ||
+      evaluated.modelFlux.length !== fluxes.length ||
+      !evaluated.modelFlux.every(Number.isFinite)) {
+    throw new Error("Transit fitting failed to produce a finite physical model; check the observation uncertainties and model settings.");
+  }
 
   let simpleSquares = 0;
   for (let index = 0; index < fluxes.length; index += 1) {
