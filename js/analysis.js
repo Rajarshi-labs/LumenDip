@@ -2,7 +2,7 @@
 // Method follows the periodic box model and weighted least-squares objective
 // described by Kovacs, Zucker & Mazeh (2002) and Astropy's BLS documentation.
 // This browser implementation is an approximation, not Astropy-equivalent code.
-import { median, quantile, estimateRobustNoise, resampleMovingBlocks } from "./statistics.js";
+import { median, quantile, estimateRobustNoise, resampleMovingBlocks, wilsonUpperBound } from "./statistics.js";
 import { prepareLightCurve } from "./data-preparation.js";
 import { detrendLightCurve } from "./detrend.js";
 import { fitTransitModel as runPhysicalTransitFit } from "./transit-fit.js";
@@ -358,8 +358,18 @@ function contiguousIndexSegments(points) {
 }
 
 
+const BOOTSTRAP_MIN_TRIALS_PER_BLOCK = 127;
+const BOOTSTRAP_MAX_TRIALS_PER_BLOCK = 256;
+const BOOTSTRAP_SCREENING_THRESHOLD = 0.05;
+const BOOTSTRAP_FAMILY_Z = {
+  1: 1.6448536269514722,
+  2: 1.959963984540054,
+  3: 2.128045234184984
+};
+
 function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}) {
-  const trials = Math.max(0, Math.min(64, Math.floor(Number(options.bootstrapTrialsPerBlock) || 0)));
+  const trials = Math.max(0, Math.min(BOOTSTRAP_MAX_TRIALS_PER_BLOCK,
+    Math.floor(Number(options.bootstrapTrialsPerBlock) || 0)));
   if (!trials || points.length < 60) return null;
 
   // The bootstrap removes the fitted box from the data, then resamples contiguous
@@ -394,7 +404,24 @@ function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}
     sample.slice(1).map((point, index) => point.time - sample[index].time).filter((gap) => gap > 0),
     0.25
   );
-  const blockLengths = [6, 12, 24];
+  // Test short-, medium- and period-range-sized residual blocks. The longest
+  // scale is tied to the largest searched period so that the null ensemble
+  // does not only preserve a few hours of correlation for multi-day searches.
+  const maxBlockLength = Math.max(2, Math.floor(sample.length / 4));
+  const requestedMaxPeriod = Number(options.maxPeriodDays);
+  const periodSearchMaxDays = Math.min(
+    Number.isFinite(requestedMaxPeriod) && requestedMaxPeriod > 0
+      ? requestedMaxPeriod
+      : (sample[sample.length - 1].time - sample[0].time) / 2,
+    (sample[sample.length - 1].time - sample[0].time) / 2
+  );
+  const periodScaleLength = Number.isFinite(sampleCadenceDays) && sampleCadenceDays > 0
+    ? Math.round(periodSearchMaxDays / sampleCadenceDays)
+    : maxBlockLength;
+  const blockLengths = [...new Set([6, 24, periodScaleLength]
+    .map((length) => Math.max(2, Math.min(maxBlockLength, Math.floor(length)))))]
+    .sort((left, right) => left - right);
+  const familyWiseZ = BOOTSTRAP_FAMILY_Z[blockLengths.length] || BOOTSTRAP_FAMILY_Z[3];
   const random = seededRandom(options.bootstrapSeed);
   const blockResults = [];
 
@@ -416,13 +443,23 @@ function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}
       exceedances,
       surrogates: trials,
       exceedanceRate: (exceedances + 1) / (trials + 1),
-      resolution: 1 / (trials + 1)
+      resolution: 1 / (trials + 1),
+      familyWiseUpperBound95: wilsonUpperBound(exceedances, trials, familyWiseZ)
     });
   }
   const worst = blockResults.reduce((current, item) =>
     !current || item.exceedanceRate > current.exceedanceRate ? item : current, null);
+  const upperBound95 = blockResults.reduce((maximum, item) =>
+    Math.max(maximum, item.familyWiseUpperBound95), 0);
+  const sufficientSurrogates = trials >= BOOTSTRAP_MIN_TRIALS_PER_BLOCK;
   return {
     exceedanceRate: worst.exceedanceRate,
+    upperBound95,
+    screeningThreshold: BOOTSTRAP_SCREENING_THRESHOLD,
+    confidenceLevel: 0.95,
+    familyWiseZ,
+    sufficientSurrogates,
+    requiredSurrogatesPerBlockLength: BOOTSTRAP_MIN_TRIALS_PER_BLOCK,
     surrogatesPerBlockLength: trials,
     worstScaleExceedances: worst.exceedances,
     totalSurrogates: trials * blockLengths.length,
@@ -432,8 +469,8 @@ function estimateMovingBlockExceedanceRate(points, noise, baseline, options = {}
     resolution: worst.resolution,
     blockLengths,
     blockResults,
-    method: "Moving-block residual bootstrap (6, 12 and 24 sampled-observation blocks; conservative maximum)",
-    limitations: "Block resampling preserves local correlation only within the tested block lengths. The maximum p-like rate is a conservative diagnostic, not a calibrated false-alarm probability."
+    method: "Period-range-aware moving-block residual bootstrap (6-sample, 24-sample and longest-search-period scales; conservative maximum)",
+    limitations: "The family-wise Wilson upper bound quantifies finite-surrogate uncertainty across the tested block scales. It does not make this residual bootstrap a calibrated survey false-alarm probability; block resampling may still miss long-lived stellar variability, evolving systematics, and non-stationary noise."
   };
 }
 
@@ -555,7 +592,8 @@ export function analyzeLightCurve(inputPoints, options = {}) {
   // could not be estimated. Missing significance evidence is not a pass.
   const candidate = hasRepeatedTransit && !search.gridLimited && snr >= 7.1 &&
     binaryDiagnostics.flags.length === 0 &&
-    Boolean(nullDiagnostic) && nullDiagnostic.exceedanceRate <= 0.05;
+    Boolean(nullDiagnostic) && nullDiagnostic.sufficientSurrogates &&
+    nullDiagnostic.upperBound95 <= BOOTSTRAP_SCREENING_THRESHOLD;
   const stellarRadiusSolar = Math.max(0.05, Number(options.stellarRadiusSolar) || 1);
   const radiusEarth = depth > 0 ? Math.sqrt(depth) * 109.1 * stellarRadiusSolar : null;
   const gaps = [];
@@ -606,7 +644,9 @@ export function analyzeLightCurve(inputPoints, options = {}) {
       ? "Possible eclipsing-binary signature — do not treat as a planet candidate" :
       candidate ? "Promising periodic transit signal — independent vetting required" :
       hasRepeatedTransit && search.gridLimited ? "Period-search grid was capped; candidate screening is withheld until the search range or trial budget is refined" :
-      hasRepeatedTransit && nullDiagnostic && nullDiagnostic.exceedanceRate > 0.05 ? "Periodic dip found, but the red-noise block-bootstrap diagnostic is inconclusive" :
+      hasRepeatedTransit && nullDiagnostic &&
+        (!nullDiagnostic.sufficientSurrogates || nullDiagnostic.upperBound95 > BOOTSTRAP_SCREENING_THRESHOLD)
+        ? "Periodic dip found, but the red-noise bootstrap upper confidence bound is not below the 5% screening threshold" :
       hasRepeatedTransit ? "Repeating transit-like dip found; inspect the signal and window function" :
       eventCount === 1 ? "Single dip only; orbital period cannot be established" :
       "No convincing repeated transit found",
@@ -618,6 +658,12 @@ export function analyzeLightCurve(inputPoints, options = {}) {
     stellarRadiusSolar,
     bestPeriodScore: best ? best.score : null,
     bootstrapExceedanceRate: nullDiagnostic?.exceedanceRate ?? null,
+    bootstrapUpperBound95: nullDiagnostic?.upperBound95 ?? null,
+    bootstrapIsResolved: nullDiagnostic?.sufficientSurrogates ?? false,
+    bootstrapRequiredSurrogatesPerBlock: nullDiagnostic?.requiredSurrogatesPerBlockLength ?? BOOTSTRAP_MIN_TRIALS_PER_BLOCK,
+    bootstrapScreeningThreshold: nullDiagnostic?.screeningThreshold ?? BOOTSTRAP_SCREENING_THRESHOLD,
+    bootstrapConfidenceLevel: nullDiagnostic?.confidenceLevel ?? null,
+    bootstrapFamilyWiseZ: nullDiagnostic?.familyWiseZ ?? null,
     bootstrapSurrogatesPerBlock: nullDiagnostic?.surrogatesPerBlockLength ?? 0,
     bootstrapWorstScaleExceedances: nullDiagnostic?.worstScaleExceedances ?? null,
     bootstrapResolution: nullDiagnostic?.resolution ?? null,
