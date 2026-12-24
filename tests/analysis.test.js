@@ -126,6 +126,84 @@ test("weighted BLS returns a physically positive depth uncertainty and duration"
 });
 
 
+test("BLS period recovery is stable with an astronomical absolute time origin", () => {
+  const period = 2.75;
+  const origin = 2457000;
+  const epoch = origin + 1.375;
+  const durationHours = 2.5;
+  const points = [];
+
+  for (let index = 0; index <= 1600; index += 1) {
+    const time = origin + index * 0.01;
+    const phaseDistance = Math.abs((((time - epoch) / period + 0.5) % 1 + 1) % 1 - 0.5);
+    const inTransit = phaseDistance < durationHours / 24 / period / 2;
+    const noise = 0.00015 * Math.sin(index * 1.71) + 0.00008 * Math.cos(index * 0.39);
+    points.push({ time, flux: 1 - (inTransit ? 0.012 : 0) + noise, error: 0.0002 });
+  }
+
+  const result = analyzeLightCurve(points, {
+    minPeriodDays: 2.2,
+    maxPeriodDays: 3.3,
+    bootstrapTrialsPerBlock: 0
+  });
+
+  assert.ok(result.periodDays);
+  assert.ok(Math.abs(result.periodDays - period) < 0.03);
+  assert.ok(Number.isFinite(result.epoch));
+  assert.ok(result.epoch > origin);
+});
+
+test("analysis rejects time spans and reference fluxes outside the supported physical range", () => {
+  const overflowingSpan = Array.from({ length: 10 }, (_, index) => ({
+    time: (index - 4.5) * 2e307,
+    flux: 1
+  }));
+  assert.throws(
+    () => analyzeLightCurve(overflowingSpan, { bootstrapTrialsPerBlock: 0 }),
+    /finite, positive interval/
+  );
+
+  const negativeFlux = Array.from({ length: 20 }, (_, index) => ({
+    time: index * 0.1,
+    flux: -1 - index * 1e-5
+  }));
+  assert.throws(
+    () => analyzeLightCurve(negativeFlux, { minPeriodDays: 0.5, maxPeriodDays: 1.5 }),
+    /reference flux must be finite and positive/
+  );
+});
+
+test("analysis rejects non-finite flux normalization before entering BLS", () => {
+  const points = Array.from({ length: 30 }, (_, index) => ({
+    time: index * 0.1,
+    flux: index === 29 ? 1e308 : 1e-308
+  }));
+  assert.throws(
+    () => analyzeLightCurve(points, { minPeriodDays: 0.5, maxPeriodDays: 1.5 }),
+    /Flux normalization produced a non-finite value/
+  );
+});
+
+test("BLS rejects invalid explicit period-grid and oversampling options", () => {
+  const points = Array.from({ length: 300 }, (_, index) => ({
+    time: index * 0.02,
+    flux: 1 + 0.0002 * Math.sin(index * 1.17)
+  }));
+
+  assert.throws(
+    () => analyzeLightCurve(points, { minPeriodDays: NaN, maxPeriodDays: 2 }),
+    /minPeriodDays must be a finite positive number/
+  );
+  assert.throws(
+    () => analyzeLightCurve(points, { minPeriodDays: 0.5, maxPeriodDays: 0 }),
+    /maxPeriodDays must be a finite positive number/
+  );
+  assert.throws(
+    () => analyzeLightCurve(points, { minPeriodDays: 0.5, maxPeriodDays: 2, oversample: Infinity }),
+    /oversample must be a finite positive number/
+  );
+});
+
 test("reported transit duration matches the actual phase-bin width", () => {
   const period = 2.73;
   const durationHours = 2.2;
