@@ -272,7 +272,7 @@ test("block bootstrap preserves deterministic multi-scale null diagnostics", () 
   };
   const first = analyzeLightCurve(points, options);
   const second = analyzeLightCurve(points, options);
-  assert.equal(first.bootstrapMethod?.includes("Moving-block residual bootstrap"), true);
+  assert.match(first.bootstrapMethod || "", /moving-block residual bootstrap/i);
   assert.deepEqual(first.bootstrapBlockLengths, [6, 24, 210]);
   assert.equal(first.bootstrapTotalSurrogates, 24);
   assert.ok(first.bootstrapExceedanceRate >= 1 / 9 && first.bootstrapExceedanceRate <= 1);
