@@ -143,6 +143,44 @@ test("text parser prioritizes observation time and flux over timing and uncertai
   assert.equal(points[0].quality, 0);
 });
 
+test("text parser converts BTJD, BKJD and MJD columns to absolute day references", () => {
+  const btjdRows = ["FLUX,BTJD_TDB,FLUX_ERR"];
+  const mjdRows = ["MJD_UTC,FLUX"];
+  const bkjdRows = ["BKJD,FLUX"];
+  for (let index = 0; index < 12; index += 1) {
+    btjdRows.push(`1.001,${1325 + index * 0.02},0.0002`);
+    mjdRows.push(`${60000 + index * 0.02},1.001`);
+    bkjdRows.push(`${5500 + index * 0.02},1.001`);
+  }
+
+  const btjd = parseLightCurve(btjdRows.join("\n"));
+  const mjd = parseLightCurve(mjdRows.join("\n"));
+  const bkjd = parseLightCurve(bkjdRows.join("\n"));
+
+  assert.equal(btjd[0].time, 2458325);
+  assert.equal(btjd[0].flux, 1.001);
+  assert.equal(btjd[0].error, 0.0002);
+  assert.equal(mjd[0].time, 2460000.5);
+  assert.equal(bkjd[0].time, 2460333);
+});
+
+test("text parser applies explicit BJD/JD reference labels and preserves absolute JD", () => {
+  const labelledRows = ["BJD - 2457000,FLUX"];
+  const jdRows = ["JD,FLUX"];
+  const customOffsetRows = ["relative_time,FLUX"];
+  for (let index = 0; index < 12; index += 1) {
+    labelledRows.push(`${1325 + index * 0.02},1.001`);
+    jdRows.push(`${2457000 + index * 0.02},1.001`);
+    customOffsetRows.push(`${100 + index * 0.02},1.001`);
+  }
+
+  assert.equal(parseLightCurve(labelledRows.join("\n"))[0].time, 2458325);
+  assert.equal(parseLightCurve(jdRows.join("\n"))[0].time, 2457000);
+  assert.equal(parseLightCurve(customOffsetRows.join("\n"), {
+    timeOffsetDays: 2457000
+  })[0].time, 2457100);
+});
+
 test("text parser refuses to treat an uncertainty-only column as measured flux", () => {
   const rows = ["TIME,FLUX_ERR,QUALITY"];
   for (let index = 0; index < 12; index += 1) {
