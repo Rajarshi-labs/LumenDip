@@ -390,8 +390,8 @@ process.stdout.write(JSON.stringify({
   source: "Anonymous public MAST archive and TESSCut",
   checks: [
     "K2 Campaign 12 real FITS product parsing and quality-column handling",
-    "TESS SPOC PDCSAP multi-sector FITS parsing and known-period recovery",
-    "TESS time-scrambled negative control",
+    "TESS SPOC multi-sector FITS parsing and period-known injection recovery in real noise",
+    "Raw Pi Mensae BLS sensitivity diagnostics and time-scrambled injection negative control",
     "Pi Mensae TESSCut multi-sector WCS aperture and local-background photometry",
     "WASP-126 TESSCut second-target WCS aperture and local-background photometry"
   ],
