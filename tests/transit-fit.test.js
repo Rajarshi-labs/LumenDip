@@ -98,6 +98,71 @@ test("transit fitter rejects incomplete transit windows", () => {
   );
 });
 
+test("transit fitter validates analysis metadata and physical duration before optimization", () => {
+  const fixture = makeInjectedFitFixture();
+
+  assert.throws(
+    () => fitTransitModel(fixture.points, { ...fixture.analysis, baselineFlux: Infinity }),
+    /finite positive analysis reference flux/
+  );
+  assert.throws(
+    () => fitTransitModel(fixture.points, { ...fixture.analysis, noisePpm: NaN }),
+    /finite positive robust noise estimate/
+  );
+  assert.throws(
+    () => fitTransitModel(fixture.points, { ...fixture.analysis, depthFraction: 1.1 }),
+    /depth must be greater than zero and less than one/
+  );
+  assert.throws(
+    () => fitTransitModel(fixture.points, fixture.analysis, { durationHours: fixture.truth.periodDays * 12 }),
+    /shorter than half the orbital period/
+  );
+});
+
+test("transit fitter rejects invalid model settings before entering the optimizer", () => {
+  const fixture = makeInjectedFitFixture();
+
+  assert.throws(
+    () => fitTransitModel(fixture.points, fixture.analysis, {
+      limbDarkeningU1: 1.2,
+      limbDarkeningU2: 0.1
+    }),
+    /limb-darkening coefficients/
+  );
+  assert.throws(
+    () => fitTransitModel(fixture.points, fixture.analysis, { exposureDurationDays: Infinity }),
+    /Exposure duration must be finite and non-negative/
+  );
+});
+
+test("transit fitter ignores null rows and falls back from non-finite pre-normalized values", () => {
+  const fixture = makeInjectedFitFixture();
+  const points = [null, ...fixture.points.map((point, index) => ({
+    ...point,
+    normalized: index % 31 === 0 ? Infinity : undefined
+  }))];
+  const result = fitTransitModel(points, fixture.analysis, {
+    exposureDurationDays: 0.02,
+    exposureSubsamples: 7,
+    limbDarkeningU1: fixture.truth.limbDarkeningU1,
+    limbDarkeningU2: fixture.truth.limbDarkeningU2,
+    maxIterations: 850
+  });
+  assert.equal(result.converged, true);
+  assert.equal(result.sampleCount > 40, true);
+  assert.ok(result.points.every((point) => Number.isFinite(point.observedFlux) &&
+    Number.isFinite(point.modelFlux) && Number.isFinite(point.residual)));
+});
+
+test("transit fitter rejects uncertainty scales that underflow every statistical weight", () => {
+  const fixture = makeInjectedFitFixture();
+  const points = fixture.points.map((point) => ({ ...point, error: 1e200 }));
+  assert.throws(
+    () => fitTransitModel(points, { ...fixture.analysis, noisePpm: 1e200 }),
+    /cannot form finite positive weights/
+  );
+});
+
 test("transit fitter preserves nonzero flux errors and returns finite model residuals", () => {
   const fixture = makeInjectedFitFixture();
   const result = fitTransitModel(fixture.points, fixture.analysis, {
