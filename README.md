@@ -126,7 +126,9 @@ npm run test:e2e runs Playwright Chromium checks covering page load, background-
 
 ## Input format
 
-A header row is supported. Column names containing time, BJD, JD or BTJD are recognized as time. Names containing PDCSAP_FLUX, SAP_FLUX, relative_flux, flux or brightness are recognized as flux. Error columns such as flux_err and quality columns such as QUALITY are optional.
+A header row is supported. Column names containing time, BJD, BTJD, BKJD, JD or MJD are recognized as time. Names containing PDCSAP_FLUX, SAP_FLUX, relative_flux, flux or brightness are recognized as flux. Error columns such as flux_err and quality columns such as QUALITY are optional.
+
+The text parser normalizes common date-reference offsets: BTJD is shifted by 2,457,000 days to BJD, BKJD by 2,454,833 days to BJD, and MJD by 2,400,000.5 days to JD. Explicit labels such as `BJD - 2457000` and `JD - 2400000.5` are also honored. Plain BJD and JD values are left unchanged. This adjusts the date origin only; it does **not** convert UTC or TT values to TDB. Headerless or custom relative time columns can supply `timeOffsetDays` to `parseLightCurve`.
 
 Example:
 
