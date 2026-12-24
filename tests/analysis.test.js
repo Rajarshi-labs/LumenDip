@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseLightCurve } from "../js/parser.js";
 import { analyzeLightCurve } from "../js/analysis.js";
+import { wilsonUpperBound } from "../js/statistics.js";
 
 test("parses CSV headers and sorts observations by time", () => {
   const input = "time,relative_flux,flux_error\n2,1.01,0.001\n0,1.00,0.001\n1,0.99,0.001\n3,1.02,0.001\n4,1.00,0.001\n5,1.00,0.001\n6,1.00,0.001\n7,1.00,0.001\n8,1.00,0.001\n9,1.00,0.001\n10,1.00,0.001\n";
@@ -154,6 +155,17 @@ test("reported transit duration matches the actual phase-bin width", () => {
     "the fitted box duration must expose phase-bin quantization rather than report the input duration verbatim");
 });
 
+test("Wilson upper bounds remain conservative at the bootstrap screening threshold", () => {
+  const familyWiseZForThreeScales = 2.128045234184984;
+  assert.ok(wilsonUpperBound(0, 127, familyWiseZForThreeScales) < 0.05,
+    "zero exceedances in 127 trials can resolve the 5% upper-bound threshold");
+  assert.ok(wilsonUpperBound(1, 127, familyWiseZForThreeScales) < 0.05,
+    "one exceedance in 127 trials remains below the conservative family-wise threshold");
+  assert.ok(wilsonUpperBound(2, 127, familyWiseZForThreeScales) > 0.05,
+    "two exceedances in 127 trials must fail the 5% upper-bound threshold");
+  assert.throws(() => wilsonUpperBound(2, 1), /Wilson upper bound/);
+});
+
 test("moving-block residual bootstrap is reproducible across multiple correlation scales", () => {
   const period = 3.4, epoch = 1.7, depth = 0.035, duration = 0.14;
   const points = [];
@@ -173,9 +185,15 @@ test("moving-block residual bootstrap is reproducible across multiple correlatio
   assert.ok(first.bootstrapExceedanceRate <= 1);
   assert.equal(first.bootstrapSurrogatesPerBlock, 8);
   assert.equal(first.bootstrapResolution, 1 / 9);
-  assert.deepEqual(first.bootstrapBlockLengths, [6, 12, 24]);
+  assert.deepEqual(first.bootstrapBlockLengths, [6, 24, 210],
+    "the null ensemble must include a block scale tied to the longest searched period");
   assert.equal(first.bootstrapTotalSurrogates, 24);
-  assert.match(first.bootstrapMethod, /Moving-block residual bootstrap/);
+  assert.match(first.bootstrapMethod, /period-range-aware moving-block residual bootstrap/i);
+  assert.equal(first.bootstrapIsResolved, false,
+    "eight surrogates per scale are intentionally insufficient for candidate screening");
+  assert.ok(first.bootstrapUpperBound95 > 0.05);
+  assert.ok(first.bootstrapBlockResults.every((item) =>
+    Number.isFinite(item.familyWiseUpperBound95) && item.familyWiseUpperBound95 > 0.05));
   assert.equal(first.bootstrapExceedanceRate, second.bootstrapExceedanceRate);
   assert.equal(first.bootstrapWorstScaleExceedances, second.bootstrapWorstScaleExceedances);
   assert.deepEqual(first.bootstrapBlockResults, second.bootstrapBlockResults);
