@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import {
   searchMastLightCurves,
   getMastLightCurveProducts,
-  downloadMastProduct
+  downloadMastProduct,
+  readBoundedResponseBody
 } from "../js/mast.js";
 import {
   searchTessCutSectors,
@@ -100,18 +101,29 @@ async function downloadAndParse(product, label) {
 }
 
 async function validateK2Campaign() {
-  const products = await findLightCurveProduct(
-    K2_TARGET.target,
-    "K2",
-    (product) => /ktwo246199087-c12_llc\.fits$/i.test(product.productFilename || "")
-  );
-  assert.ok(products.length > 0,
-    "MAST did not return the documented TRAPPIST-1 K2 Campaign 12 PDCSAP light curve.");
-  const { product } = products[0];
-  const parsed = await downloadAndParse(product, "TRAPPIST-1 K2 Campaign 12");
+  // STScI's K2 light-curve tutorial documents this public Campaign 12 product
+  // URL directly. Use that canonical archive URL because the general CAOM
+  // target search can omit K2 products for this older EPIC target.
+  const filename = "ktwo246199087-c12_llc.fits";
+  const url = "https://archive.stsci.edu/missions/k2/lightcurves/c12/246100000/99000/" + filename;
+  const response = await fetch(url, { redirect: "follow", headers: { Accept: "application/fits, application/octet-stream" } });
+  assert.ok(response.ok, "TRAPPIST-1 K2 Campaign 12 download failed with HTTP " + response.status + ".");
+  const rawContentLength = response.headers.get("content-length");
+  const contentLength = rawContentLength === null ? NaN : Number(rawContentLength);
+  assert.ok(!Number.isFinite(contentLength) || contentLength <= 100 * 1024 * 1024,
+    "TRAPPIST-1 K2 Campaign 12 product exceeds the configured 100 MB limit.");
+  const buffer = await readBoundedResponseBody(response, 100 * 1024 * 1024);
+  assert.ok(buffer.byteLength >= 2880,
+    "TRAPPIST-1 K2 Campaign 12 product is too small to contain a FITS header.");
+  const parsed = parseFitsLightCurve(buffer, {
+    excludeFlagged: false,
+    fileName: filename
+  });
   assert.equal(parsed.metadata.fluxColumn, "PDCSAP_FLUX");
   assert.ok(["KEPLER", "K2"].includes(String(parsed.metadata.mission).toUpperCase()),
     "K2 light-curve product should be recognized as a Kepler-family FITS product.");
+  assert.ok(parsed.metadata.qualityColumnPresent,
+    "K2 product should expose a mission quality column.");
   assert.ok(parsed.points.length >= 1_000,
     "TRAPPIST-1 Campaign 12 should contain a substantial long-cadence sample.");
 
@@ -119,7 +131,9 @@ async function validateK2Campaign() {
     target: K2_TARGET.name,
     mission: "K2",
     campaign: K2_TARGET.campaign,
-    filename: product.productFilename,
+    filename,
+    sourceUrl: url,
+    downloadedBytes: buffer.byteLength,
     rows: parsed.points.length,
     rejectedInvalid: parsed.metadata.rejectedInvalidCount,
     fluxColumn: parsed.metadata.fluxColumn,
