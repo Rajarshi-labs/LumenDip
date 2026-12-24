@@ -222,8 +222,8 @@ test("canonical preparation rejects blank direct-input time and flux values", ()
 test("duplicate inverse-variance averaging avoids overflow for large finite flux values", () => {
   const points = Array.from({ length: 10 }, (_, index) => ({
     time: index,
-    flux: 1,
-    error: 0.001
+    flux: index === 0 ? 9e307 : 1,
+    error: index === 0 ? 1 : 0.001
   }));
   points.push(
     { time: 0, flux: 9e307, error: 1 },
@@ -241,7 +241,7 @@ test("duplicate inverse-variance averaging avoids overflow for large finite flux
 test("duplicate arithmetic averaging avoids overflow for large finite flux values", () => {
   const points = Array.from({ length: 10 }, (_, index) => ({
     time: index,
-    flux: 1
+    flux: index === 0 ? 9e307 : 1
   }));
   points.push(
     { time: 0, flux: 9e307 },
