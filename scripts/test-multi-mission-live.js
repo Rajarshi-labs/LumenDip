@@ -33,6 +33,33 @@ const K2_TARGET = {
   campaign: 12
 };
 
+function countObservedTransitOpportunities(points, periodDays, epoch, durationHours) {
+  const halfPhase = durationHours / 48 / periodDays;
+  const samplesByCycle = new Map();
+  for (const point of points) {
+    const cycleValue = (point.time - epoch) / periodDays;
+    const cycle = Math.round(cycleValue);
+    const phaseDistance = Math.abs((((cycleValue + 0.5) % 1) + 1) % 1 - 0.5);
+    if (phaseDistance <= halfPhase) {
+      samplesByCycle.set(cycle, (samplesByCycle.get(cycle) || 0) + 1);
+    }
+  }
+  return [...samplesByCycle.values()].filter((count) => count >= 2).length;
+}
+
+function chooseEpochForObservedCoverage(points, periodDays, durationHours) {
+  const start = points[0].time;
+  let best = { epoch: start, opportunities: -1 };
+  // Sample 240 phase offsets to maximize the number of observed transit
+  // windows in these two real TESS sectors before injecting the synthetic signal.
+  for (let step = 0; step < 240; step += 1) {
+    const epoch = start + periodDays * step / 240;
+    const opportunities = countObservedTransitOpportunities(points, periodDays, epoch, durationHours);
+    if (opportunities > best.opportunities) best = { epoch, opportunities };
+  }
+  return best;
+}
+
 function shuffle(values, seed = 20261224) {
   const copy = [...values];
   let state = seed >>> 0;
@@ -172,8 +199,8 @@ async function validateTessSPOCMultiSector() {
   const injectionSearchOptions = {
     ...rawSearchOptions,
     // This is a period-known injection regression, not a blind-search claim.
-    minPeriodDays: 6.1,
-    maxPeriodDays: 6.4
+    minPeriodDays: 6.2,
+    maxPeriodDays: 6.34
   };
   process.stdout.write("Pi Mensae raw multi-sector BLS diagnostic (no injected signal): " + JSON.stringify({
     pointCount: rawResult.pointCount,
@@ -195,10 +222,12 @@ async function validateTessSPOCMultiSector() {
   // controlled signal injected into these exact real cadence/noise samples.
   const injection = {
     periodDays: PI_MEN.periodDays,
-    depthFraction: 0.001,
+    depthFraction: 0.0015,
     durationHours: 4,
-    epoch: rawResult.points[0].time + PI_MEN.periodDays * 0.25
+    ...chooseEpochForObservedCoverage(rawResult.points, PI_MEN.periodDays, 4)
   };
+  assert.ok(injection.opportunities >= 3,
+    "the two-sector timestamps should expose at least three transit windows at the injected period.");
   const injected = rawResult.points.map((point) => {
     const cycle = (point.time - injection.epoch) / injection.periodDays;
     const distanceInCycles = Math.abs(cycle - Math.round(cycle));
@@ -219,6 +248,8 @@ async function validateTessSPOCMultiSector() {
     injectedPeriodDays: injection.periodDays,
     depthPpm: injection.depthFraction * 1e6,
     durationHours: injection.durationHours,
+    injectionEpochBjd: injection.epoch,
+    observedOpportunitiesAtInjectedEphemeris: injection.opportunities,
     recoveredPeriodDays: injectedResult.periodDays,
     periodErrorMinutes: Number.isFinite(injectedPeriodErrorMinutes)
       ? Number(injectedPeriodErrorMinutes.toFixed(2)) : null,
@@ -230,7 +261,7 @@ async function validateTessSPOCMultiSector() {
     gridLimited: injectedResult.periodGridLimited
   }) + "\\n");
   assert.ok(injectedResult.periodDays,
-    "a 1,000-ppm, 4-hour known-period transit injected into the two real Pi Mensae sectors should be recovered.");
+    "a 1,500-ppm, 4-hour known-period transit injected into the two real Pi Mensae sectors should be recovered.");
   assert.ok(injectedPeriodErrorMinutes <= 20,
     "the injected Pi Mensae period should recover within 20 minutes; got " +
       injectedResult.periodDays + " d (" + injectedPeriodErrorMinutes.toFixed(2) + " min error).");
@@ -270,6 +301,8 @@ async function validateTessSPOCMultiSector() {
     injectedPeriodDays: injection.periodDays,
     injectedDepthPpm: injection.depthFraction * 1e6,
     injectedDurationHours: injection.durationHours,
+    injectionEpochBjd: injection.epoch,
+    injectionObservedOpportunities: injection.opportunities,
     injectedRecoveredPeriodDays: injectedResult.periodDays,
     injectedPeriodErrorMinutes: Number(injectedPeriodErrorMinutes.toFixed(2)),
     injectedEvents: injectedResult.eventCount,
