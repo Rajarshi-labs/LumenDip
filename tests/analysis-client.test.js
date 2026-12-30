@@ -219,3 +219,25 @@ test("analysis worker deadlines are finite and clamped to the supported range", 
   assert.equal(resolveAnalysisWorkerTimeout(-5), 1);
   assert.equal(resolveAnalysisWorkerTimeout(MAX_ANALYSIS_WORKER_TIMEOUT_MS * 2), MAX_ANALYSIS_WORKER_TIMEOUT_MS);
 });
+
+
+test("worker-reported analysis errors reject cleanly without becoming successful results", async () => {
+  const { client, workers } = clientWithWorkers();
+  const pending = client.run([], {});
+  const rejected = assert.rejects(pending, /invalid observation table/i);
+  workers[0].emit("message", { id: 1, error: "invalid observation table" });
+  await rejected;
+  assert.equal(workers[0].terminated, false, "a handled scientific input error is not a worker crash");
+  client.dispose();
+});
+
+test("an unusable worker object is terminated before bounded fallback is used", async () => {
+  const invalidWorker = { terminated: false, terminate() { this.terminated = true; } };
+  const client = new AnalysisWorkerClient({
+    workerFactory: () => invalidWorker,
+    fallback: (points) => ({ count: points.length })
+  });
+  assert.deepEqual(await client.run([1, 2, 3], {}), { count: 3 });
+  assert.equal(invalidWorker.terminated, true);
+  client.dispose();
+});
